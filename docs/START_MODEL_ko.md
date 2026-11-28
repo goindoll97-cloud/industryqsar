@@ -74,3 +74,12 @@ PowerShell (13개 특화 변수): `.\start_model.bat --mechanism-bonus --ht13`. 
 - bonus_feature_coverage.csv: HT10 또는 HT13 전체 검출빈도 및 any_alert
 
 로컬 Python 실행 결과 (A33/B102, 13개 HT, matched-pool Group-Out): Maximum Tanimoto 3.03%, Morgan OCSVM 6.06%, HT OCSVM 7.92%, Morgan+HT OCSVM 6.06%, alert 단독 33.75%, b=0.10 23.23%, b=0.25 29.29% (Recall@10%). 10개 HT에서 신규 세 방식은 각각 30.99%, 20.20%, 26.26%. 두 조건 모두 점수 불변성, 출력 행수 검증 완료. 단독 alert 기준선이 결합 방식보다 높으므로 결합 기여 입증 불가. 문헌 유래 구조와 참조물질의 근거 중복을 배제하지 못했고 B가 음성이 아니므로 독립적인 독성 예측 성능은 아니다. HT 미검출 참조물질의 회수율도 별도로 확인해야 한다. Windows 배치 자체 및 GitHub CI는 이번에 실행하지 않았다.
+
+## v0.35 — 문헌 참고 연속형/수치형 descriptor 예비실험
+
+PowerShell: `.\start_model.bat --continuous --ht13` (기본 HT10은 `--ht13` 생략). 기존 `--diagnostics`, `--mechanism-bonus`와 동시 실행 가능.
+일반 물성 6개(MolWt, TPSA, HBD, HBA, RotB, FractionCSP3)와 문헌 참고 물성 3개(LogP, Gasteiger 최소/최대 부분전하)를 구분한다. 일반 물성은 대조군이고, 문헌의 전자적 descriptor와 RDKit 부분전하는 동일하지 않다. 직접 계산 가능한 탐색 대리지표이며 골수독성 특이성은 확인되지 않았다. HOMO/LUMO, 산화환원전위, pKa, 대사산물은 계산하지 않는다. 정확한 문헌과 검토 범위는 Continuous_Literature.csv, Continuous_Descriptor_Master.csv에 기록.
+
+각 fold에서 A 학습자료만 평균/표준편차를 산정하고 상수열을 제외한다. RBF 유사도 exp(-평균 표준화 제곱거리/2), 최근접 참조물질 최대 유사도, 동일 참조물질에 대한 Morgan/문헌 참고 RBF 50:50 결합, HT 검출 시 0.10 가산점을 비교한다. 가중치 고정, 튜닝 없음. 7개 방식, v0.33과 동일한 1개 참조 + B 순위 풀 및 세 평가 방식. 기존 4개 OCSVM/Tanimoto 기본 결과도 별도 저장한다. 최근접 참조 유사도는 독성 학습/확률이 아니다.
+
+결과: continuous_summary.csv (21행), continuous_predictions.csv (693행), continuous_by_ht.csv, continuous_candidate_ranking.csv (714행), continuous_features.csv (135행), continuous_fold_audit.csv. HT10/13 실제 Python 실행 완료, 행수/누출/기존 3개 기준선 회수율 일치 검증. HT13 Group-Out Recall@10%: max Tanimoto 3.03%, HT alert 33.75%, Tanimoto+0.10 23.23%, generic_nn 15.15%, informed_nn 15.15%, morgan_informed_nn 15.15%, morgan_informed_bonus 30.30%. HT 미검출 A24종에서 informed_nn 20.83%, 기존 max Tanimoto 4.17%, 결합+가산 12.50%. HT10에서 결합+가산 27.27%. 독립적인 최종 검증이 아니고 구조 alert 단독 기준선을 넘지 못함. 전체 A/B 원본 확보 및 문헌 중복 감사 미완료; Windows 배치/CI 별도 실행 안 함.
