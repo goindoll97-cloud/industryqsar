@@ -16,6 +16,8 @@ Windows: ZIP 압축 해제 후 루트의 [start_model.bat](start_model.bat)를 �
 
 **v0.37 참조집합 확대:** 프로젝트 색인에서 이전 A349 및 B 후보 1,000행 복구. A323/B101 공통평가 및 B1,004 잠정 확장 후보를 구성했다. PowerShell `.\start_expanded_model.bat --ht13` 실행. [데이터·검증 안내](data/supplementary/hematotoxicity_v037/README.md). 최종 원저 검증 및 전체 구조 재계산은 미완료.
 
+**v0.38 통합 positive-only 알고리즘 비교:** `.\start_algorithm_model.bat --ht13` 실행. A323 전체 검증, B101 고정, 기존 11개와 신규 4개 비교. [실행 안내](data/supplementary/hematotoxicity_v037/ALGORITHM_V038.md). 전체 신규 모델 실험은 미실행.
+
 ## 현행 연구 목적 및 방향
 
 일본 정부 NITE GHS의 공식 혈액계 특정표적장기 독성(STOT) 분류와 분자구조적 특성을 이용하여 산업화학물질의 혈액계 유해성 평가 우선순위를 도출하고, 반도체 제조공정 관련 물질에 적용한다. ATSDR·PubMed 인체 흡입/직업성 근거를 활용해 인체 관련성을 별도로 검토한다. 공식 유해성은 인체 흡입 양성 또는 실제 위해도를 의미하지 않는다. 인체·동물 및 노출경로별 근거를 구분한다. 백혈병 인과 규명, 독성 발생 확률, 안전성 판정은 목표가 아니다. 최종 참조집합 및 실험 계획은 근거 정제 후 확정한다.

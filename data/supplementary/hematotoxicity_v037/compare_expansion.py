@@ -19,6 +19,7 @@ import run_pilot as rp
 import generate_features as gf
 import mechanism_bonus as mb
 import continuous as cd
+import algorithm_compare as ac
 
 METHODS = ('resubstitution', 'leave_one_compound_out', 'leave_one_group_out')
 COHORTS = ('A33', 'A323')
@@ -102,8 +103,11 @@ def main():
     p.add_argument('--ht13',action='store_true',help='Include exploratory HT11-13; default HT01-10')
     p.add_argument('--background',choices=('fixed','expanded'),default='fixed',help='Fixed B101 is primary; B1004 has historical scope only')
     p.add_argument('--check-only',action='store_true',help='Run structure/source/feature checks only')
+    p.add_argument('--algorithm-comparison',action='store_true',help='Evaluate all A323 with new positive-only algorithms')
+    p.add_argument('--compound-out',action='store_true',help='Also run compound-out for algorithm comparison')
     p.add_argument('--out',type=Path)
     args=p.parse_args()
+    if args.compound_out and not args.algorithm_comparison: p.error('--compound-out requires --algorithm-comparison')
     a=ROOT/'Dataset_A_expanded_v037.csv'
     b=ROOT/('Dataset_B_fixed_v037.csv' if args.background=='fixed' else 'Dataset_B_expanded_v037_provisional.csv')
     ae=ROOT/'A_evidence_expanded_v037.csv'; bp=ROOT/'B_provenance_expanded_v037.csv'
@@ -158,7 +162,15 @@ def main():
         'input_sha256':{str(f):rp.sha(f) for f in (a,b,ae,bp,pa)},'code_sha256':{str(f):rp.sha(f) for f in (Path(__file__),Path(rp.__file__),Path(gf.__file__),Path(mb.__file__),Path(cd.__file__))},
         'versions':{'python':platform.python_version(),'rdkit':rdBase.rdkitVersion,'numpy':np.__version__,'sklearn':sklearn.__version__},
         'limitations':['A323 is provisional official all-route hazard reference, not confirmed human inhalation or mechanism-specific positives','B is unlabeled; expanded B is a partial ordered historical index with incomplete per-CAS industrial-use provenance','No primary-study overlap audit; no independent test; resubstitution is optimistic','Group definitions differ from v0.33 pilot, so compare within this run only']}
-    if not args.check_only:
+    if args.algorithm_comparison:
+        manifest['algorithm_version']='v0.38'
+        manifest['evaluation']='all A323 references; same structural groups and B background; no B fitting'
+        manifest['models']=list(MODELS)+list(ac.NEW)
+        manifest['methods']=['resubstitution','leave_one_group_out'] if not args.compound_out else list(METHODS)
+        manifest['code_sha256'][str(Path(ac.__file__))]=rp.sha(Path(ac.__file__))
+        if not args.check_only:
+            manifest['algorithm_comparison']=ac.run(x,km,kh,h,cd.descriptors(ar+br),ar,br,groups,out,score_all,MODELS,rp.rank_stats,rp.write,rp.get_cas,args.compound_out)
+    elif not args.check_only:
         comparison, rows=compare(km,kh,h,cd.descriptors(ar+br),ar,br,nested,groups,out)
         manifest['prediction_rows']=len(rows)
         for r in comparison:

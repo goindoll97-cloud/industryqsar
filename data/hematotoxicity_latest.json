@@ -31,5 +31,8 @@
   "full_data_review": "supplementary/hematotoxicity_v036/prepare_review.py",
   "recovered_expansion_version": "v0.37",
   "recovered_expansion_status": "provisional_A323_B101_B1004_matched_comparison_fixture_tested_full_run_pending",
-  "recovered_expansion_path": "supplementary/hematotoxicity_v037"
+  "recovered_expansion_path": "supplementary/hematotoxicity_v037",
+  "algorithm_comparison_version": "v0.38",
+  "algorithm_comparison_status": "A33_fixture_tested_A323_full_run_pending",
+  "algorithm_comparison": "supplementary/hematotoxicity_v037/algorithm_compare.py"
 }
