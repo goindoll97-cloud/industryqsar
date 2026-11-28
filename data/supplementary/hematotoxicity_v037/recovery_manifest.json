@@ -1,0 +1,23 @@
+{
+  "version": "v0.37-recovery-expansion",
+  "status": "historical_index_projection_not_original_archive",
+  "source_A": {
+    "filename": "dataset_A_v26.csv",
+    "visible_rows": 349,
+    "official_flag_rows": 332,
+    "source": "Project indexed historical table; sequential indices 0..348; raw bytes unavailable"
+  },
+  "source_B": {
+    "filename": "screening_candidate_index_v26.csv",
+    "visible_rows": 1000,
+    "source": "Project indexed historical table; sequential indices 0..999; truncated projection, historical original 2519; nonrandom subset"
+  },
+  "structure_provenance": "Historical v26 SMILES/InChIKey and v28 public agreement; v27 archive/hash not recovered. Recompute RDKit keys before inclusion.",
+  "rules": "Strict official all-route candidates (not human inhalation or mechanism-specific labels); preserve existing A33 as nested cohort where valid; B unlabeled; exclude all known NITE, historical A, holds, CAS/connectivity overlap; fixed B for primary comparison, recovered B subset separate",
+  "limitations": [
+    "Raw original archives not recovered; no original-file SHA claim",
+    "No independent primary paper review or final label assignment",
+    "B historical scope only for extra index rows; no per-site/current use inference",
+    "Recoverable B subset is ordered, not random or complete"
+  ]
+}

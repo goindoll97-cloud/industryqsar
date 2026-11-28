@@ -28,5 +28,8 @@
   "pilot_continuous": "supplementary/hematotoxicity_v031/continuous.py",
   "full_data_review_version": "v0.36",
   "full_data_review_status": "archive_missing_endpoint_review_preparation",
-  "full_data_review": "supplementary/hematotoxicity_v036/prepare_review.py"
+  "full_data_review": "supplementary/hematotoxicity_v036/prepare_review.py",
+  "recovered_expansion_version": "v0.37",
+  "recovered_expansion_status": "provisional_A323_B101_B1004_matched_comparison_fixture_tested_full_run_pending",
+  "recovered_expansion_path": "supplementary/hematotoxicity_v037"
 }

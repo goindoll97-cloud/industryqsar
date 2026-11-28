@@ -10,3 +10,5 @@ data/private/
 *.log
 .DS_Store
 .venv-hematotoxicity/
+
+/data/supplementary/hematotoxicity_v037/results/
