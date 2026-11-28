@@ -22,5 +22,8 @@
   "pilot_diagnostics": "supplementary/hematotoxicity_v031/diagnostics.py",
   "pilot_mechanism_bonus_version": "v0.34",
   "pilot_mechanism_bonus": "supplementary/hematotoxicity_v031/mechanism_bonus.py",
-  "pilot_mechanism_bonus_status": "locally_tested_HT10_HT13_exploratory"
+  "pilot_mechanism_bonus_status": "locally_tested_HT10_HT13_exploratory",
+  "pilot_continuous_version": "v0.35",
+  "pilot_continuous_status": "locally_tested_HT10_HT13_exploratory",
+  "pilot_continuous": "supplementary/hematotoxicity_v031/continuous.py"
 }
