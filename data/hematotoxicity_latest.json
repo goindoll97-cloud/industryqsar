@@ -25,5 +25,8 @@
   "pilot_mechanism_bonus_status": "locally_tested_HT10_HT13_exploratory",
   "pilot_continuous_version": "v0.35",
   "pilot_continuous_status": "locally_tested_HT10_HT13_exploratory",
-  "pilot_continuous": "supplementary/hematotoxicity_v031/continuous.py"
+  "pilot_continuous": "supplementary/hematotoxicity_v031/continuous.py",
+  "full_data_review_version": "v0.36",
+  "full_data_review_status": "archive_missing_endpoint_review_preparation",
+  "full_data_review": "supplementary/hematotoxicity_v036/prepare_review.py"
 }
