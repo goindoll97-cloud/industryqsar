@@ -1,9 +1,17 @@
 import unittest
 import tempfile
+import os
+from unittest.mock import patch
 from pathlib import Path
-from collect import parse_xml, detail_fields, valid_cas, build, write_csv, detail_endpoint, validate_detail
+from collect import parse_xml, detail_fields, valid_cas, build, write_csv, detail_endpoint, validate_detail, credential
 OK=b"<response><header><resultCode>00</resultCode></header><body><items><item><chemId>001008</chemId><casNo>71-43-2</casNo></item></items><totalCount>1</totalCount></body></response>"
 class TestCollector(unittest.TestCase):
+    def test_preferred_service_key(self):
+        with patch("collect.load_dotenv"), patch.dict(os.environ, {
+            "KOSHA_MSDS_SERVICE_KEY": "test-primary",
+            "KOSHA_MSDS_API_KEY": "test-legacy"}, clear=True):
+            self.assertEqual(credential(None), "test-primary")
+            self.assertEqual(credential("KOSHA_MSDS_API_KEY"), "test-legacy")
     def test_ok(self):
         rows,n=parse_xml(OK)
         self.assertEqual(n,1)
