@@ -17,7 +17,7 @@ python -m unittest discover -s research/kosha_msds -p "test_*.py"
 
 브랜치가 이미 로컬에 있으면 git switch research/kosha-msds-substitution 후 git pull --ff-only 사용.
 
-루트 .env의 기존 키를 자동 탐색: KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
+루트 .env의 기존 키를 자동 탐색: KOSHA_MSDS_SERVICE_KEY, KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
 
 ### 첫 호출: 벤젠 1종
 ```powershell
