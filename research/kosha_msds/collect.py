@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 DEFAULT_BASE = "https://apis.data.go.kr/B552468/msdschem1"
-KEY_NAMES = ("KOSHA_MSDS_API_KEY", "KOSHA_API_KEY", "MSDS_API_KEY",
+KEY_NAMES = ("KOSHA_MSDS_SERVICE_KEY", "KOSHA_MSDS_API_KEY", "KOSHA_API_KEY", "MSDS_API_KEY",
              "KOSHA_SERVICE_KEY", "MSDS_SERVICE_KEY", "DATA_GO_KR_API_KEY",
              "DATA_GO_KR_SERVICE_KEY", "PUBLIC_DATA_API_KEY", "SERVICE_KEY")
 SECTIONS = (1, 2, 3, 11, 15, 16)
@@ -65,7 +65,7 @@ def credential(explicit):
     for name in ((explicit,) if explicit else KEY_NAMES):
         if os.getenv(name):
             return unquote(os.environ[name].strip())
-    raise SystemExit("API key not found. Set KOSHA_MSDS_API_KEY in root .env or pass --key-var NAME. Do not paste the key into commands.")
+    raise SystemExit("API key not found. Set KOSHA_MSDS_SERVICE_KEY in root .env or pass --key-var NAME. Do not paste the key into commands.")
 
 class Client:
     def __init__(self, args, out):
