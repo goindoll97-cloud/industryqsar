@@ -1,3 +1,7 @@
+# KM-RET v0.6 — 독성 분류 근거 결합 및 외부 검증 후보 감사
+
+**실행 안내:** [NITE_EVIDENCE_PROTOCOL_ko.md](NITE_EVIDENCE_PROTOCOL_ko.md). 기존 국내·일본 자료 보존, 분류 근거 연결, 표적장기 후보 추출, 정확 CAS 조회 및 잠정 구조 중복 감사. 최종 독성 라벨이나 모델은 아직 확정하지 않는다.
+
 # KM-RET v0.5 — 일본 NITE GHS 외부 검증 후보 구축
 
 **NITE 원자료 수집 및 실행 안내:** [NITE_PROTOCOL_ko.md](NITE_PROTOCOL_ko.md). 국내 GHS 자료와 별개로 일본 정부 분류 원본 및 근거 파일을 보존하고 분류 후보를 추출·비교한다. 실제 원본 파싱 검증 및 외부집합 확정은 후속 단계이다.
