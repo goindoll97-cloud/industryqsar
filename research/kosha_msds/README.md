@@ -1,0 +1,74 @@
+# KM-RET v0.1 — 한국 MSDS 기반 대체물질 사전 평가체계
+
+## 연구 방향 (2026-11-29)
+기존 혈액독성 A323/B101과 독립적으로 한국 안전보건공단(KOSHA)의 단일 물질 MSDS를 수집한다. 반복노출 특정표적장기 독성(STOT-RE)을 대상으로, 정보가 부족한 신규 대체 후보에 어떤 표적장기 평가가 필요한지 제안하는 사전 평가체계를 개발한다. STOT-RE는 장기 반복노출 유해성 분류이며, 인체 관찰 결과와 동물시험에 근거한 인체 유해성 추정은 다르다. 발암성, 생식독성, 급성독성은 이번 핵심 범위에서 제외한다. 만성독성의 강도, 실제 건강위험, 안전한 대체 여부를 확정하지 않는다.
+
+기존 연구 파일은 변경하지 않는다. 이 단계는 수집 및 근거 검토 기반을 만드는 v0.1이며 모델 학습 결과는 아직 없다.
+
+## 1. 설치 및 실행 (Windows PowerShell)
+저장소를 이미 내려받았다면 기존 로컬 .env를 삭제하거나 덮어쓰지 말 것. 작업 중인 파일이 있다면 먼저 별도 보존한다.
+
+```powershell
+git fetch origin
+git switch -c research/kosha-msds-substitution --track origin/research/kosha-msds-substitution
+python -m pip install -r research/kosha_msds/requirements.txt
+python -m unittest discover -s research/kosha_msds -p "test_*.py"
+```
+
+브랜치가 이미 로컬에 있으면 git switch research/kosha-msds-substitution 후 git pull --ff-only 사용.
+
+루트 .env의 기존 키를 자동 탐색: KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
+
+### 첫 호출: 벤젠 1종
+```powershell
+python research/kosha_msds/collect.py collect --run smoke --search 71-43-2 --condition 1 --limit 1 --max-calls 12
+```
+
+outputs/kosha_msds/smoke/summary.json, search_audit.csv, collection_audit.csv, section_coverage.csv를 확인한다. 목록 매칭, 11번 응답, item_name/item_value가 정상인지 실제 XML과 대조한다. 응답 필드가 예상과 다르면 raw XML은 보존되므로 매핑을 조정할 수 있다. 빈 값/오류를 독성 음성으로 처리하지 않는다.
+
+### 파일럿: 선정 용제 56종
+```powershell
+python research/kosha_msds/collect.py collect --run pilot_v01 --max-calls 450
+python research/kosha_msds/structures.py --run pilot_v01
+```
+
+56종은 조사 편의상 선택한 여러 용제군의 초기 표본이며 전체 한국 산업화학물질을 대표하지 않는다. 혼합 이성질체도 자료 품질 조사에는 포함하되 단일 분자 모델에는 자동 편입하지 않는다. 기본 수집: MSDS 1(용도), 2(분류), 3(성분), 11(독성), 15(규제), 16(출처·개정). 키 사용량은 승인 한도에 맞춰 --max-calls를 낮춘다. 동일한 run 이름과 검색 옵션으로 다시 실행하면 성공한 원문을 재사용한다. 서로 다른 검색 조건, 갱신 시점 또는 새 데이터셋은 다른 run 이름 사용.
+
+### 확대: 독립 CAS 목록 또는 검색어
+```powershell
+python research/kosha_msds/collect.py collect --run expanded_v01 --seed my_cas_list.csv --limit 1000 --max-calls 1000
+python research/kosha_msds/collect.py collect --run keyword_v01 --search 에테르 --condition 0 --limit 100 --max-calls 700
+```
+
+CAS CSV 첫 행은 CAS 열을 포함해야 한다. 검색 결과가 여러 물질이면 각각 보존하며 CAS 조회는 정확 일치만 수집한다. 공공 API가 전체 목록 조회(빈 검색어)를 지원하는지 실측 전에는 전체 모수라고 주장하지 않는다. 확대 대상 선정 규칙 및 제외 사유를 별도 기록한다. --sections 1 2 3 8 9 11 15 16 으로 노출기준/물성 추가 수집 가능. 캐시 재가공은 키 없이:
+```powershell
+python research/kosha_msds/collect.py build --run pilot_v01
+```
+
+## 2. 산출물
+- inventory.csv: 검색 결과의 화학물질 ID, CAS, 명칭, 목록 갱신정보(있을 경우).
+- search_audit.csv / collection_audit.csv: 조회 성공, 누락, 오류 및 호출 결과.
+- raw/: 응답 XML 및 수집일/원문 해시, PubChem 후보 원문. API 키는 저장하지 않는다.
+- msds_items.csv: 모든 원문 항목, 코드, 부모코드, 원문 위치 및 해시. 모든 섹션을 보존한다.
+- stot_re_candidates.csv: 2·11번 반복노출/H372/H373 관련 후보 문구. 단순 키워드 추출이며 확정 라벨이 아니다.
+- section_coverage.csv / summary.json: 실제 수집 품질 확인. 11번 존재와 독성 근거 존재는 다르다.
+- evidence_review.csv: 표적장기별 human, animal 각각 U(초기 미검토), 수동 판독 근거, 출처 및 검토상태. 수동 검토 파일은 재실행으로 덮어쓰지 않는다.
+- structure_candidates.csv: CAS로 조회한 PubChem CID/SMILES/InChIKey 후보와 정확 CAS 동의어 여부. 동의어는 신원 확인의 단서일 뿐 독립적인 신원 확증은 아니다.
+
+## 3. 판독 규칙 (초안)
+평가 단위는 CAS 및 표적장기(혈액, 신경계, 간, 신장, 호흡기, 기타). 기타 장기는 notes에 명시. 인체 및 동물 근거 각각 P(유해효과 근거), N(충분한 시험조건에서 조건부 미관찰), U(불충분/미확인), C(상충)로 구분한다. review_status는 pending/accepted/hold로 관리하고 accepted에만 학습 사용. 11번 원문에서 동일 근거 단위의 대상종·반복 노출·표적장기·효과가 일치하는지 확인한다. 인체 언급만으로 P가 되지 않으며 MSDS 2번의 H372/H373만으로 인체 P를 부여하지 않는다. 분류되지 않음, 자료없음, API 오류는 N이 아니다. 각 근거의 source_row_id와 근거 원문, 출처를 남긴다. 반복노출 자료에 없는 노출경로나 기간은 빈 값으로 둔다. 상충 근거와 복수 연구는 근거별로 보존하고 수동 adjudication 후 요약한다. 원문 출처에서 확인되지 않는 정보는 추정하지 않는다. 동일 CAS 여러 레코드, 혼합물·염·무기물·고분자 및 신원 충돌은 검토 보류한다. 모델 입력용 단일 분자 승인 및 독성 검토가 완료되기 전에는 학습하지 않는다.
+
+## 4. 후속 평가체계 설계 (미구현)
+- 독성 근거 은닉: 평가물질의 근거 전체 또는 표적장기별 근거를 숨기고, 구조 유사체·독성 근거 기반 우선평가 항목을 제안한다. 은닉된 라벨이나 문구, 2/15번 분류와 법규가 정답의 대리변수로 학습되지 않도록 제외한다.
+- 구조군 분리, 중복 CAS/구조 및 공통 원시험 출처 점검; 모델 튜닝과 최종 평가 분리.
+- baseline: 전체 장기 평가, 빈도 기반, 최근접 유사체. 제안 모델의 우선평가 항목 포괄율 및 고정된 평가 예산에서 누락률/업무량 비교.
+- P와 확인된 N만 성능 평가에 사용. U는 음성이 아니며 자료 미확인율 별도 제시. 인간/동물 근거 결과는 별도 보고. 확보된 인체 P/N 표본수에 따라 연구 범위를 확정한다.
+- 과거 공개 시점 검증은 역사적 MSDS 또는 최초 공개 독성근거가 확보되었을 때만 진행. MSDS 작성일/개정일은 최초 독성 발견일이 아님.
+- 대체 사례는 동일 용도 확인 후 적용. 구조 유사성으로 대체 가능성/안전성을 단정하지 않는다. 국내 법적 관리정보는 후속 조치 검토용이며 모델의 독성 입력값으로 사용하지 않는다. MSDS 15번은 현행 법령 원문과 별도로 대조해야 한다.
+
+## 5. 출처와 상태
+- 공공데이터포털 KOSHA API: https://www.data.go.kr/data/15157612/openapi.do
+- KOSHA 화학물질 정보: https://msds.kosha.or.kr/MSDSInfo/
+- PubChem PUG REST: https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest
+- KOSHA MSDS는 작성·검토 지원 참고자료이며 법정 제조사 MSDS나 원저 독성시험을 대체하지 않는다.
+- 실제 인증키를 사용하는 live smoke test, 실제 응답 구조, 인체 근거율, 단위 테스트 실행은 로컬에서 확인 필요. 포함된 테스트는 모의 XML 기반이다. 현재 수집된 실데이터나 확정 독성 라벨은 없다.
