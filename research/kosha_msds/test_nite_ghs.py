@@ -1,8 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from openpyxl import Workbook
-from nite_ghs import category, fiscal_year, cas_list, inspect_workbook, detect_layout, extract, collapse
+from nite_ghs import category, fiscal_year, cas_list, inspect_workbook, detect_layout, extract, collapse, get_source
 
 class TestNite(unittest.TestCase):
     def test_category(self):
@@ -32,6 +33,25 @@ class TestNite(unittest.TestCase):
             self.assertEqual(data[("71-43-2","mutagenicity")]["category"],"2")
             self.assertEqual(data[("71-43-2","reproductive")]["label_candidate"],"U")
             self.assertEqual(data[("67-56-1","carcinogenicity")]["label_candidate"],"U")
+    def test_local_import_closes_file_before_rename(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);source=p/"source.xlsx"
+            wb=Workbook();wb.save(source);wb.close()
+            handles=[]
+            original_replace=Path.replace
+            from openpyxl import load_workbook
+            def load(handle, **kwargs):
+                handles.append(handle)
+                return load_workbook(handle, **kwargs)
+            def replace(path, target):
+                if path.suffix==".part":
+                    self.assertTrue(handles and handles[-1].closed)
+                return original_replace(path,target)
+            with patch("nite_ghs.load_workbook", side_effect=load), patch.object(Path,"replace",replace):
+                dst,info=get_source(p,"classification",str(source))
+            self.assertEqual(dst.read_bytes(),source.read_bytes())
+            self.assertFalse((p/"raw/classification.part").exists())
+            self.assertEqual(get_source(p,"classification",str(source))[1],info)
     def test_ambiguous_layout(self):
         with self.assertRaises(ValueError):detect_layout([{"sheet":"x","first_rows":[]}])
 
