@@ -5,7 +5,7 @@
 실제 pilot_v01 업로드 감사: CAS 56/56, 구조 후보 56/56, 상세 요청 336건 중 HTTP 400 280건, HTTP 정상 56건도 11번이 아니라 1번 정보였다. 448개 원문 행 모두 A 코드. 원인은 기존 endpoint 번호 계산 및 XML 필드 매핑 오류. 공식 명세에 따라 1번 getChemDetail011, 11번 getChemDetail111, 15번 getChemDetail151 등으로 수정했다. 실제 응답의 msdsItemNameKor, itemDetail, upMsdsItemCode 매핑을 추가하고 섹션 코드 접두사 검사를 적용했다. 기존 raw/detail은 보존하지만 더 이상 읽지 않고 새 raw/detail_v02를 사용한다. 기존 raw/list와 raw/pubchem은 그대로 재사용할 수 있다.
 
 ```powershell
-git switch research/kosha-msds-substitution
+git switch main
 git pull --ff-only
 python -m unittest discover -s research/kosha_msds -p "test_*.py"
 python research/kosha_msds/collect.py collect --run smoke_v02 --search 71-43-2 --condition 1 --limit 1 --max-calls 12
@@ -30,14 +30,15 @@ python research/kosha_msds/collect.py collect --run pilot_v01 --max-calls 450
 
 ```powershell
 git fetch origin
-git switch -c research/kosha-msds-substitution --track origin/research/kosha-msds-substitution
+git switch main
+git pull --ff-only
 python -m pip install -r research/kosha_msds/requirements.txt
 python -m unittest discover -s research/kosha_msds -p "test_*.py"
 ```
 
-브랜치가 이미 로컬에 있으면 git switch research/kosha-msds-substitution 후 git pull --ff-only 사용.
+기존 연구 파일은 그대로 유지한다. 인증키 값은 공유하지 않는다.
 
-루트 .env의 기존 키를 자동 탐색: KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
+루트 .env의 KOSHA_MSDS_SERVICE_KEY를 최우선 사용한다. 기존 키도 자동 탐색: KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
 
 ### 첫 호출: 벤젠 1종
 ```powershell
