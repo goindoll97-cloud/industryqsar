@@ -57,6 +57,11 @@ def valid_cas(cas):
     digits = cas.replace("-", "")
     return sum((i+1)*int(d) for i,d in enumerate(reversed(digits[:-1])))%10 == int(digits[-1])
 
+class ApiResultError(ValueError):
+    def __init__(self, code):
+        self.code = code if re.fullmatch(r"\d{1,4}", code or "") else "unknown"
+        super().__init__("API result not successful (code "+self.code+"; check key, approval, quota or schema)")
+
 def parse_xml(data):
     root = ET.fromstring(data)
     fields = {local(e.tag).lower(): (e.text or "").strip()
@@ -64,7 +69,7 @@ def parse_xml(data):
     result = fields.get("resultcode", fields.get("returnreasoncode", ""))
     if result not in ("0","00","0000"):
         # Never echo server text: it can contain the request URL or credential.
-        raise ValueError("API result not successful (check key, approval, quota or schema)")
+        raise ApiResultError(result)
     rows = [{local(x.tag): "".join(x.itertext()).strip() for x in e}
             for e in root.iter() if local(e.tag).lower()=="item"]
     total = fields.get("totalcount")

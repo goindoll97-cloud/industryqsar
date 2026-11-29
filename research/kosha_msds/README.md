@@ -1,4 +1,31 @@
-# KM-RET v0.2 — 한국 MSDS 기반 대체물질 사전 평가체계
+# KM-RET v0.3 — 한국 MSDS 기반 대체물질 사전 평가체계
+
+## v0.3 — 500종 확대 수집 (2026-11-29)
+
+기존 56종은 pilot_v01에 그대로 유지한다. 신규 연구 데이터는 expanded_500_v03에서 관리한다. 기존 A323/B101/NITE 집합을 선정에 사용하지 않는다. 먼저 독성정보를 읽지 않고 KOSHA 목록에서 CAS 체크섬이 유효한 물질을 선별한다. 초기 56종(검색 확인된 경우)을 포함하고 40개 한글 화학물질명 검색어별 최대 3페이지(페이지당 100건 요청)에서 해시 기반 순서와 그룹 순환 방식으로 500개 고유 CAS를 선정한다. 결과 순서가 고정된 동일 검색 스냅샷에 대해 재현 가능하다. 중복 CAS의 여러 화학물질 ID는 후보 목록에 보존하고 파일럿 우선, 동일 그룹에서는 ID 문자열 오름차순으로 대표 ID를 선택한다. 신원 충돌은 별도 표시하며 화학적 동일성 확정은 아니다. 같은 ID가 서로 다른 CAS에 해당하면 제외한다. 물질명 검색 표본은 전체 산업화학물질의 확률표본이 아니며 실제 산업용도나 단일성분 여부를 보장하지 않는다.
+
+### 실행 (기존 저장소 루트, PowerShell)
+```powershell
+git switch main
+git pull --ff-only
+python -m unittest discover -s research/kosha_msds -p "test_*.py"
+python research/kosha_msds/expand500.py discover --max-calls 200
+python research/kosha_msds/expand500.py collect --max-calls 1500
+```
+
+기존 .env의 KOSHA_MSDS_SERVICE_KEY를 사용한다. 키 변경 불필요. 목록 후보가 부족하면 discovery_audit.csv를 확인하고 --keyword 검색어 를 추가하거나 --pages-per-keyword 5 로 재실행한다. 500 미만이면 기본적으로 목록을 확정하지 않는다. 명시적으로 --allow-shortfall을 지정할 때만 더 작은 집단을 확정한다. 오류 또는 호출량 제한으로 검색이 불완전하면 목록을 확정하지 않고 중단한다. 검색 페이지 캐시를 재사용한다. selection.json이 만들어지면 그 run의 목록은 고정되므로 이후 다른 선정 조건은 새 --run 사용.
+
+API 공식 안내의 개발계정 제공량은 2,000건이며 실제 계정 잔여량은 사용자가 확인해야 한다. 500종 x 6항목 = 상세 3,000건이며 목록조회/재시도는 별도이다. 위 200 및 1,500은 프로세스별 요청 상한이지 일일 누적 상한이 아니다. 다른 API 사용량도 고려한다. 기존 pilot_v01에서 CAS/ID/항목/원문 SHA가 일치하는 정상 v0.2 상세 XML 및 메타데이터는 복사하여 요청량을 줄인다. 독성정보(11번)를 500종 전체에서 우선 확보하고 2,15,1,3,16번 순서로 진행한다. 자료없음 문구는 API 오류와 다르며 독성 음성으로 분류하지 않는다. HTTP 정상이나 빈 항목은 empty로 별도 집계한다.
+
+collection_progress.json에서 pending_or_error가 0이 아니면 오류와 잔여 한도를 확인하고, 한도가 초기화되거나 승인된 잔여량이 충분한 때 아래 명령을 동일 run으로 다시 실행한다. 캐시된 정상 응답은 새 호출 없이 읽는다. 기존 자료는 삭제하지 않는다. quota/auth 코드 20/22/23/29/30/31 및 반복 오류에서 중지한다.
+
+```powershell
+python research/kosha_msds/expand500.py collect --max-calls 1500
+python research/kosha_msds/structures.py --run expanded_500_v03
+```
+
+구조 수집은 PubChem 별도 API를 사용한다. 구조 후보는 CAS 동의어·신원 검토 전 확정 구조가 아니다. 완료 후 outputs/kosha_msds/expanded_500_v03 폴더만 ZIP으로 공유한다(.env 제외). 수집 목록 및 진척은 selection.json, discovery_candidates.csv, discovery_audit.csv, collection_progress.json, collection_audit.csv, summary.json에서 확인한다. 전체 원문/독성 추출/구조 후보/evidence_review.csv도 포함한다. 사람·동물 라벨은 전부 수동 검토 전까지 미확정이다. 이번 버전은 수집 확대이며 500종 실제 조회 결과와 단위 테스트 실행은 로컬에서 확인해야 한다.
+
 
 ## v0.2 수집 오류 수정 (2026-11-29)
 
