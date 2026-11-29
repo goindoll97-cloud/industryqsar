@@ -64,9 +64,8 @@ def signature(raw,ep):
     if ep=="stot_re":
         parts=stot_parts(s)
         if parts:return ("stot",tuple(sorted((c,re.sub(r"\s+"," ",t.lower()).strip()) for c,t in parts)))
-    c,l,status=category(s,ep)
-    if l in ("P_candidate","N_candidate"):return (l,c)
-    return ("raw",s.lower())
+    # Do not silently equate different qualifiers merely because their numeric category agrees.
+    return ("raw",re.sub(r"\s+"," ",s.lower()).strip())
 
 def source_key(row):
     return (row["CAS"],norm(row["substance_id"]),str(row["fiscal_year"]),row["endpoint"])
@@ -87,6 +86,7 @@ def rationale_index(path):
         if any(norm(header[i])!=v for i,v in expected.items()):
             raise ValueError("Unexpected rationale header; inspect workbook before matching")
         for n,r in enumerate(itr,2):
+            if n%20000==0:print("Rationale rows scanned:",n,flush=True)
             ep=header_key(r[6])
             if ep not in KEYS:continue
             cas=norm(r[0]);yr=fiscal_year(r[4]);sid=norm(r[3])
@@ -94,7 +94,6 @@ def rationale_index(path):
             key=(cas,sid,str(yr),ep)
             index[key].append({"row":n,"classification":textnorm(r[7]),"rationale":textnorm(r[8]),
                                "revision":norm(r[5])})
-            if n%20000==0:print("Rationale rows scanned:",n,flush=True)
     finally:wb.close()
     return index
 
