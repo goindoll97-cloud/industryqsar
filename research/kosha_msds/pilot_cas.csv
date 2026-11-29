@@ -1,0 +1,57 @@
+CAS,name,family
+67-56-1,Methanol,alcohol
+64-17-5,Ethanol,alcohol
+67-63-0,Isopropanol,alcohol
+71-23-8,1-Propanol,alcohol
+71-36-3,1-Butanol,alcohol
+78-83-1,Isobutanol,alcohol
+67-64-1,Acetone,ketone
+78-93-3,2-Butanone,ketone
+108-10-1,Methyl isobutyl ketone,ketone
+108-94-1,Cyclohexanone,ketone
+141-78-6,Ethyl acetate,ester
+123-86-4,n-Butyl acetate,ester
+79-20-9,Methyl acetate,ester
+97-64-3,Ethyl lactate,ester
+109-86-4,2-Methoxyethanol,glycol ether
+110-80-5,2-Ethoxyethanol,glycol ether
+111-76-2,2-Butoxyethanol,glycol ether
+2807-30-9,2-Propoxyethanol,glycol ether
+110-49-6,2-Methoxyethyl acetate,glycol ether ester
+111-15-9,2-Ethoxyethyl acetate,glycol ether ester
+112-07-2,2-Butoxyethyl acetate,glycol ether ester
+107-98-2,1-Methoxy-2-propanol,glycol ether
+108-65-6,1-Methoxy-2-propyl acetate,glycol ether ester
+1589-47-5,2-Methoxy-1-propanol,glycol ether
+70657-70-4,2-Methoxy-1-propyl acetate,glycol ether ester
+111-90-0,Diethylene glycol monoethyl ether,glycol ether
+112-34-5,Diethylene glycol monobutyl ether,glycol ether
+112-15-2,Diethylene glycol monoethyl ether acetate,glycol ether ester
+124-17-4,Diethylene glycol monobutyl ether acetate,glycol ether ester
+111-96-6,Diglyme,glycol ether
+5131-66-8,1-Butoxy-2-propanol,glycol ether
+34590-94-8,Dipropylene glycol methyl ether,isomer mixture
+71-43-2,Benzene,aromatic
+108-88-3,Toluene,aromatic
+100-41-4,Ethylbenzene,aromatic
+95-47-6,o-Xylene,aromatic
+108-38-3,m-Xylene,aromatic
+106-42-3,p-Xylene,aromatic
+75-09-2,Dichloromethane,halogenated
+79-01-6,Trichloroethylene,halogenated
+127-18-4,Tetrachloroethylene,halogenated
+107-06-2,1-2-Dichloroethane,halogenated
+110-54-3,n-Hexane,aliphatic
+142-82-5,n-Heptane,aliphatic
+110-82-7,Cyclohexane,aliphatic
+75-05-8,Acetonitrile,nitrile
+68-12-2,N-N-Dimethylformamide,amide
+127-19-5,N-N-Dimethylacetamide,amide
+872-50-4,N-Methyl-2-pyrrolidone,amide
+67-68-5,Dimethyl sulfoxide,sulfoxide
+109-99-9,Tetrahydrofuran,ether
+123-91-1,1-4-Dioxane,ether
+107-21-1,Ethylene glycol,diol
+57-55-6,Propylene glycol,diol
+111-46-6,Diethylene glycol,diol
+112-27-6,Triethylene glycol,diol
