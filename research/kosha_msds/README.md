@@ -1,3 +1,7 @@
+# KM-RET v0.5 — 일본 NITE GHS 외부 검증 후보 구축
+
+**NITE 원자료 수집 및 실행 안내:** [NITE_PROTOCOL_ko.md](NITE_PROTOCOL_ko.md). 국내 GHS 자료와 별개로 일본 정부 분류 원본 및 근거 파일을 보존하고 분류 후보를 추출·비교한다. 실제 원본 파싱 검증 및 외부집합 확정은 후속 단계이다.
+
 # KM-RET v0.4 — 한국 GHS 유해성 정보 공백 탐지
 
 **신규 연구 방향 및 실행 명령:** [GHS_GAP_PROTOCOL_ko.md](GHS_GAP_PROTOCOL_ko.md). 기존 500종 및 후보 4,195종을 재사용하고 MSDS 2번의 CMR·STOT-RE를 우선 수집한다. 기존 v0.3 수집 방법과 혈액독성 연구는 보존한다. 분류 미기재는 음성이 아니다. 해외 자료 정규화 및 모델 개발은 후속 단계이다.
