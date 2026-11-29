@@ -1,4 +1,24 @@
-# KM-RET v0.1 — 한국 MSDS 기반 대체물질 사전 평가체계
+# KM-RET v0.2 — 한국 MSDS 기반 대체물질 사전 평가체계
+
+## v0.2 수집 오류 수정 (2026-11-29)
+
+실제 pilot_v01 업로드 감사: CAS 56/56, 구조 후보 56/56, 상세 요청 336건 중 HTTP 400 280건, HTTP 정상 56건도 11번이 아니라 1번 정보였다. 448개 원문 행 모두 A 코드. 원인은 기존 endpoint 번호 계산 및 XML 필드 매핑 오류. 공식 명세에 따라 1번 getChemDetail011, 11번 getChemDetail111, 15번 getChemDetail151 등으로 수정했다. 실제 응답의 msdsItemNameKor, itemDetail, upMsdsItemCode 매핑을 추가하고 섹션 코드 접두사 검사를 적용했다. 기존 raw/detail은 보존하지만 더 이상 읽지 않고 새 raw/detail_v02를 사용한다. 기존 raw/list와 raw/pubchem은 그대로 재사용할 수 있다.
+
+```powershell
+git switch main
+git pull --ff-only
+python -m unittest discover -s research/kosha_msds -p "test_*.py"
+python research/kosha_msds/collect.py collect --run smoke_v02 --search 71-43-2 --condition 1 --limit 1 --max-calls 12
+```
+
+smoke_v02의 collection_audit.csv에서 각 섹션 성공 여부, stot_re_candidates.csv에서 실제 11번 반복노출 문구를 확인하고 진행:
+
+```powershell
+python research/kosha_msds/collect.py collect --run pilot_v01 --max-calls 450
+```
+
+기존 pilot_v01에서 성공한 목록과 PubChem 후보는 재수집할 필요 없다. 이전 결과 CSV와 summary는 재생성되며 수동 evidence_review.csv는 보존한다. 이번 최초 파일럿은 수동 검토가 모두 pending인 상태였다. 신규 API 응답 검증은 로컬 재실행 필요. 11번의 실제 자료 확보율이나 인체 반복노출 근거율은 아직 판단할 수 없다. 섹션 코드 관례(A=1, K=11 등)와 새 XML 응답은 smoke에서 확인할 것.
+
 
 ## 연구 방향 (2026-11-29)
 기존 혈액독성 A323/B101과 독립적으로 한국 안전보건공단(KOSHA)의 단일 물질 MSDS를 수집한다. 반복노출 특정표적장기 독성(STOT-RE)을 대상으로, 정보가 부족한 신규 대체 후보에 어떤 표적장기 평가가 필요한지 제안하는 사전 평가체계를 개발한다. STOT-RE는 장기 반복노출 유해성 분류이며, 인체 관찰 결과와 동물시험에 근거한 인체 유해성 추정은 다르다. 발암성, 생식독성, 급성독성은 이번 핵심 범위에서 제외한다. 만성독성의 강도, 실제 건강위험, 안전한 대체 여부를 확정하지 않는다.
@@ -10,14 +30,15 @@
 
 ```powershell
 git fetch origin
-git switch -c research/kosha-msds-substitution --track origin/research/kosha-msds-substitution
+git switch main
+git pull --ff-only
 python -m pip install -r research/kosha_msds/requirements.txt
 python -m unittest discover -s research/kosha_msds -p "test_*.py"
 ```
 
-브랜치가 이미 로컬에 있으면 git switch research/kosha-msds-substitution 후 git pull --ff-only 사용.
+기존 연구 파일은 그대로 유지한다. 인증키 값은 공유하지 않는다.
 
-루트 .env의 기존 키를 자동 탐색: KOSHA_MSDS_SERVICE_KEY, KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
+루트 .env의 KOSHA_MSDS_SERVICE_KEY를 최우선 사용한다. 기존 키도 자동 탐색: KOSHA_MSDS_API_KEY, KOSHA_API_KEY, MSDS_API_KEY, KOSHA_SERVICE_KEY, MSDS_SERVICE_KEY, DATA_GO_KR_API_KEY, DATA_GO_KR_SERVICE_KEY, PUBLIC_DATA_API_KEY, SERVICE_KEY. 다른 변수명이라면 --key-var 실제_변수명 을 전달한다(값이 아닌 변수명). 키는 출력/커밋하지 않는다. 기존 .gitignore는 .env 및 outputs/를 제외한다. 공공데이터포털에서 새 API 서비스(15157612) 활용 승인 여부를 확인한다. 기본 URL은 2026년 공개 문서의 https://apis.data.go.kr/B552468/msdschem1 이며, 구 서비스에 유효한 키라면 .env에 KOSHA_MSDS_BASE_URL=https://apis.data.go.kr/B552468/msdschem 설정 가능. 구 서비스 작동 여부는 현지 확인 필요.
 
 ### 첫 호출: 벤젠 1종
 ```powershell

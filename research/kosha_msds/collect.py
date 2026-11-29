@@ -41,6 +41,17 @@ def val(row, *keys):
     d = {k.lower(): v for k,v in row.items()}
     return next((d[k.lower()] for k in keys if d.get(k.lower())), "")
 
+def detail_endpoint(sec):
+    if sec not in range(1,17): raise ValueError("Invalid section")
+    return f"getChemDetail{sec:02}1"
+
+def validate_detail(rows, sec):
+    if not rows: return
+    expected=chr(ord("A")+sec-1)
+    codes=[val(r,"msdsItemCode","itemCode","code") for r in rows]
+    if not all(c and c.startswith(expected) for c in codes):
+        raise ValueError("Section code mismatch: expected "+expected+" for section "+str(sec))
+
 def valid_cas(cas):
     if not CAS.fullmatch(cas): return False
     digits = cas.replace("-", "")
@@ -63,7 +74,7 @@ def credential(explicit):
     load_dotenv(ROOT / ".env", override=False)
     load_dotenv(HERE / ".env", override=False)
     for name in ((explicit,) if explicit else KEY_NAMES):
-        if os.getenv(name):
+        if os.getenv(name, "").strip():
             return unquote(os.environ[name].strip())
     raise SystemExit("API key not found. Set KOSHA_MSDS_SERVICE_KEY in root .env or pass --key-var NAME. Do not paste the key into commands.")
 
@@ -81,7 +92,10 @@ class Client:
         path = self.out / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
-            return parse_xml(path.read_bytes())
+            rows,total=parse_xml(path.read_bytes())
+            if endpoint.startswith("getChemDetail"):
+                validate_detail(rows,int(endpoint[-3:-1]))
+            return rows,total
         if self.calls >= self.limit:
             raise RuntimeError("Call budget reached; rerun with same --run to resume")
         for attempt in range(3):
@@ -100,6 +114,8 @@ class Client:
                 if any(k and k.encode() in data for k in (self.key,quote(self.key,safe=""))):
                     raise ValueError("Credential echo detected; response discarded")
                 rows,total=parse_xml(data)
+                if endpoint.startswith("getChemDetail"):
+                    validate_detail(rows,int(endpoint[-3:-1]))
                 tmp=path.with_suffix(".tmp"); tmp.write_bytes(data); tmp.replace(path)
                 path.with_suffix(".json").write_text(json.dumps({
                     "endpoint":endpoint,"parameters":params,"retrieved_utc":now(),
@@ -165,8 +181,8 @@ def collect(args,out):
         print(f"[{i}/{len(hits)}] {row['CAS']} ID={cid}")
         for sec in args.sections:
             try:
-                items,_=client.get(f"getChemDetail{sec:03}",{"chemId":cid},
-                                      Path("raw/detail")/cid/f"{sec:02}.xml")
+                items,_=client.get(detail_endpoint(sec),{"chemId":cid},
+                                      Path("raw/detail_v02")/cid/f"{sec:02}.xml")
                 states.append({"chem_id":cid,"section":sec,"status":"ok" if items else "empty","n_items":len(items)})
             except (ValueError,RuntimeError) as e:
                 states.append({"chem_id":cid,"section":sec,"status":str(e),"n_items":""})
@@ -176,10 +192,10 @@ def collect(args,out):
     print(f"New API attempts: {client.calls}; matched records: {len(hits)}. Audit before scaling.")
 
 def detail_fields(row):
-    return (val(row,"itemName","msdsItemName","itemNm","name"),
-            val(row,"itemValue","msdsItemValue","itemVal","value","detail"),
+    return (val(row,"msdsItemNameKor","itemName","msdsItemName","itemNm","name"),
+            val(row,"itemDetail","itemValue","msdsItemValue","itemVal","value","detail"),
             val(row,"itemCode","msdsItemCode","code"),
-            val(row,"upItemCode","upperItemCode","parentItemCode","upCode","upperCode"))
+            val(row,"upMsdsItemCode","upItemCode","upperItemCode","parentItemCode","upCode","upperCode"))
 
 def build(out):
     with (out/"inventory.csv").open(encoding="utf-8-sig",newline="") as f:
@@ -190,11 +206,12 @@ def build(out):
         if not re.fullmatch(r"[A-Za-z0-9_-]+",cid): raise ValueError("Unsafe chemical ID")
         identity={k:chem[k] for k in ("chem_id","CAS","name")}
         for sec in (1,2,3,8,9,11,15,16):
-            path=out/"raw/detail"/cid/f"{sec:02}.xml"
+            path=out/"raw/detail_v02"/cid/f"{sec:02}.xml"
             if not path.exists():
                 coverage.append({**identity,"section":sec,"status":"not_collected","items":0,"named_items":0})
                 continue
             data=path.read_bytes(); rows,_=parse_xml(data)
+            validate_detail(rows,sec)
             hash_=hashlib.sha256(data).hexdigest()
             mapped=[detail_fields(r) for r in rows]
             # Repeated-exposure heading and its explicit descendant codes only.
@@ -229,6 +246,8 @@ def build(out):
              "detail_rows":len(all_items),"stot_re_candidate_rows":len(candidates),
              "section11_records":sum(r["section"]==11 and r["status"]=="ok" for r in coverage),
              "section11_named_records":sum(r["section"]==11 and r["named_items"]>0 for r in coverage),
+             "section11_stot_heading_records":len({r["chem_id"] for r in candidates if r["section"]==11 and RE.search(r["item_name"])}),
+             "collector_version":"0.2",
              "labels":"manual review only; H/A/N/U not inferred","created_utc":now()}
     (out/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=False,indent=2))
