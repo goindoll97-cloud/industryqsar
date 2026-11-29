@@ -125,7 +125,11 @@ def get_source(out,kind,local=None):
                     for chunk in r.iter_content(1024*256): f.write(chunk)
                 info={"source_url":r.url,"source_version":r.headers.get("Last-Modified") or "downloaded_snapshot"}
         if not is_zipfile(tmp): raise ValueError("Download is not an XLSX workbook. Use --classification-file or --rationale-file from official page.")
-        wb=load_workbook(tmp.open("rb"),read_only=True,data_only=True);wb.close()
+        # Close both the workbook archive and the caller-owned file handle
+        # before renaming the temporary file (required on Windows).
+        with tmp.open("rb") as handle:
+            wb=load_workbook(handle,read_only=True,data_only=True)
+            wb.close()
         tmp.replace(dst)
         info.update(sha256=sha(dst),retrieved_utc=now(),official_page=PAGE)
         atomic_json(meta,info)
