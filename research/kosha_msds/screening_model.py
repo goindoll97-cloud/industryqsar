@@ -31,8 +31,9 @@ class Union:
     def __init__(self):self.parent={}
     def find(self,k):
         if k not in self.parent:self.parent[k]=k
-        if self.parent[k]!=k:self.parent[k]=self.find(self.parent[k])
-        return self.parent[k]
+        while self.parent[k]!=k:
+            self.parent[k]=self.parent[self.parent[k]];k=self.parent[k]
+        return k
     def join(self,a,b):
         x,y=self.find(a),self.find(b)
         if x!=y:self.parent[max(x,y)]=min(x,y)
@@ -54,9 +55,10 @@ def assign_groups(rows,test,fps):
     for r in rows+test:
         k="g:"+r["group"]
         for other in ("c:"+r["CAS"],"s:"+r["connectivity"],"f:"+fpkeys[r["SMILES"]]):u.join(k,other)
+    scaffolds={s:scaffold(s) for s in fps}
     for r in rows+test:
         r["component"]=u.find("g:"+r["group"])
-        r["scaffold"]=scaffold(r["group"])
+        r["scaffold"]=scaffolds[r["SMILES"]]
     # Evaluation components isolated across all endpoints; keep evaluation rows frozen.
     blocked={r["component"] for r in test}
     for r in rows:
@@ -223,15 +225,16 @@ def train(a,src,out):
     pool=[r for r in rows if r["v08_partition"]=="train_candidate" and r["learning_label"] in (P,N,"U")]
     if a.purge_eval_scaffolds:
         held={r["scaffold"] for r in test if r["scaffold"]}
+        held_components={r["component"] for r in pool if r["scaffold"] in held}
         for r in pool:
-            if r["scaffold"] in held:r["v08_partition"]="evaluation_scaffold_hold"
+            if r["component"] in held_components:r["v08_partition"]="evaluation_scaffold_hold"
         pool=[r for r in pool if r["v08_partition"]=="train_candidate"]
     fit,val=split_pool(pool,SEED)
     assert not ({r["component"] for r in fit}&{r["component"] for r in val})
     assert not ({r["scaffold"] for r in fit if r["scaffold"]}&{r["scaffold"] for r in val if r["scaffold"]})
     assert not ({r["component"] for r in fit+val}&{r["component"] for r in test})
     split={r["component"]:"fit" for r in fit}|{r["component"]:"validation" for r in val}
-    for r in rows:r["split"]=split.get(r["component"],"hold") if r["v08_partition"]=="train_candidate" else "hold"
+    for r in rows:r["split"]=split.get(r["component"],"hold") if r["v08_partition"]=="train_candidate" and r["learning_label"] in (P,N,"U") else "hold"
     write_csv(out/"split_audit.csv",["source","CAS","endpoint","group","component","scaffold","label_candidate","learning_label","v08_partition","split"],rows)
     write_csv(out/"evaluation_audit.csv",["CAS","endpoint","group","component","scaffold","label_candidate","v08_evaluation"],test)
     preds=[];metrics=[];skips=[];files=[];methods=a.algorithms.split(",")
@@ -301,6 +304,7 @@ def predict(a,out):
         if a.model and path.stem!=a.model:continue
         bundles.append(joblib.load(path))
     if not bundles:raise ValueError("No matching model")
+    train_fps={s:fp_for(s) for s in sorted({s for b in bundles for s in b["train_smiles"]})}
     for i,r in enumerate(rows,1):
         s=r["SMILES"];ident=r.get("id") or str(i)
         try:f=fp_for(s)
@@ -308,8 +312,8 @@ def predict(a,out):
             for b in bundles:result.append({"id":ident,"SMILES":s,"model":b["model_id"],"endpoint":b["endpoint"],"decision":"U","reason":"unsupported_structure","review_priority":"needs_structure_review"})
             continue
         for b in bundles:
-            fps={x:fp_for(x) for x in b["train_smiles"]};fps[s]=f
-            ss,aa=scores(b,[s],fps);d,reason=decision(ss[0],aa[0],b["thresholds"],b["min_ad"])
+            train_fps[s]=f
+            ss,aa=scores(b,[s],train_fps);d,reason=decision(ss[0],aa[0],b["thresholds"],b["min_ad"])
             status=r.get(b["endpoint"]+"_msds_status","unknown")
             priority=("high_review_candidate" if status in GAP else "check_existing_classification") if d=="P" else "additional_evidence_needed" if d=="U" else "lower_screening_signal_not_safe"
             result.append({"id":ident,"SMILES":s,"model":b["model_id"],"endpoint":b["endpoint"],"score":float(ss[0]),
@@ -330,7 +334,7 @@ def main():
     p.add_argument("--input");p.add_argument("--output",default="screening_predictions.csv");p.add_argument("--model")
     a=p.parse_args()
     if a.run==a.source_run or not all(re.fullmatch(r"[A-Za-z0-9_-]+",n) for n in (a.run,a.source_run)):p.error("Distinct safe run names required")
-    if not set(a.algorithms.split(","))<=set(MODELS) or a.jobs<1 or a.bags<1 or a.min_decisions<1 or not 0<=a.min_ad<=1 or not .5<a.target_precision<=1:p.error("Invalid configuration")
+    if len(set(a.algorithms.split(",")))!=len(a.algorithms.split(",")) or not set(a.algorithms.split(","))<=set(MODELS) or a.jobs<1 or a.bags<1 or a.min_decisions<1 or not 0<=a.min_ad<=1 or not .5<a.target_precision<=1:p.error("Invalid configuration")
     base=ROOT/"outputs/kosha_msds";out=base/a.run;src=base/a.source_run
     if a.command=="train":
         out.mkdir(parents=True,exist_ok=True);train(a,src,out)
