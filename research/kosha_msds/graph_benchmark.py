@@ -91,14 +91,36 @@ def weights(y):
     return (len(y)/(2*counts[y.astype(int)])).astype(np.float32)
 
 def graph_cache(smiles):
-    from torch_geometric.utils.smiles import from_smiles,x_map,e_map
-    import torch.nn.functional as F
-    def onehot(x,m):
-        return torch.cat([F.one_hot(x[:,i],num_classes=len(v)) for i,v in enumerate(m.values())],dim=-1).float()
+    from rdkit import Chem
+    from torch_geometric.data import Data
+    # Explicit categorical features with unknown buckets, including rare elements/charges.
+    def oh(value,choices):
+        return [float(value==v) for v in choices]+[float(value not in choices)]
+    atom_choices=[list(range(1,119)),list(range(0,11)),list(range(-4,5)),
+                  ["SP","SP2","SP3","SP3D","SP3D2","S","UNSPECIFIED"],
+                  ["CHI_UNSPECIFIED","CHI_TETRAHEDRAL_CW","CHI_TETRAHEDRAL_CCW"],
+                  list(range(0,9))]
+    bond_choices=[["SINGLE","DOUBLE","TRIPLE","AROMATIC"],
+                  ["STEREONONE","STEREOANY","STEREOZ","STEREOE","STEREOCIS","STEREOTRANS"]]
+    edim=sum(len(v)+1 for v in bond_choices)+2
     result={}
     for s in smiles:
-        g=from_smiles(s);g.x=onehot(g.x,x_map);g.edge_attr=onehot(g.edge_attr,e_map)
-        result[s]=g
+        mol=Chem.MolFromSmiles(s)
+        if mol is None:raise ValueError("Invalid graph SMILES")
+        xs=[];es=[];edges=[]
+        for atom in mol.GetAtoms():
+            vals=[atom.GetAtomicNum(),atom.GetTotalDegree(),atom.GetFormalCharge(),
+                  str(atom.GetHybridization()),str(atom.GetChiralTag()),atom.GetTotalNumHs()]
+            xs.append([v for x,c in zip(vals,atom_choices) for v in oh(x,c)]+
+                      [float(atom.GetIsAromatic()),float(atom.IsInRing())])
+        for bond in mol.GetBonds():
+            feat=oh(str(bond.GetBondType()),bond_choices[0])+oh(str(bond.GetStereo()),bond_choices[1])+[
+                  float(bond.GetIsConjugated()),float(bond.IsInRing())]
+            i,j=bond.GetBeginAtomIdx(),bond.GetEndAtomIdx()
+            edges.extend([(i,j),(j,i)]);es.extend([feat,feat])
+        result[s]=Data(x=torch.tensor(xs,dtype=torch.float32),
+            edge_index=torch.tensor(edges,dtype=torch.long).reshape(-1,2).t().contiguous(),
+            edge_attr=torch.tensor(es,dtype=torch.float32).reshape(-1,edim))
     return result
 
 class GCN(nn.Module):
@@ -225,11 +247,13 @@ def check_classical(prev,source,ep,tr,vv,ev):
 def run(a,src,prev,out):
     manifest=out/"comparison_manifest.json"
     if manifest.exists():raise ValueError("Completed run exists; choose another --run")
+    if (out/"comparison_metrics.csv").exists():raise ValueError("Partial run exists; preserve it and use another --run")
     fit,val,test,fps,old=freeze(src,prev);settings=old["settings"]
     methods=a.algorithms.split(",");seeds=[int(s) for s in a.seeds.split(",")]
     if a.device=="cuda" and not torch.cuda.is_available():raise ValueError("CUDA unavailable; use --device cpu")
     torch.set_num_threads(a.threads)
-    graphs=graph_cache(fps) if set(methods)&{"gcn","attentivefp"} else {}
+    graph_smiles={r["SMILES"] for r in fit+val+test if r["label_candidate"] in (P,N)}
+    graphs=graph_cache(sorted(graph_smiles)) if set(methods)&{"gcn","attentivefp"} else {}
     metrics=[];preds=[];audit=[];skips=[];saved=[];modeldir=out/"models";modeldir.mkdir(exist_ok=True)
     for source in ("B_NITE","C_combined"):
         for ep in EPS:
