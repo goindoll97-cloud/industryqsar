@@ -14,7 +14,7 @@ from collect import ROOT, write_csv, now
 from expand500 import sha, read_csv
 from ghs_gap import atomic_json
 from qsar_dataset import EPS
-from screening_model import P, N, Union, select_representatives, thresholds
+from screening_model import P, N, Union, select_representatives, thresholds, fit_model, fp_for
 from graph_benchmark import freeze, ad, seed_all
 from overall_benchmark import record, ranking, FIELDS, PRED, RANK_FIELDS
 import foundation_benchmark as fb
@@ -34,8 +34,12 @@ VARIANTS = {
 }
 SOURCE = {"A_KOSHA":{"KOSHA"}, "B_NITE":{"NITE"}, "C_combined":{"KOSHA","NITE"}}
 SEEDS = (42,43,44)
+LEGACY = "legacy_pu_rf"
+def methods_for(variant):
+    return METHODS + ((LEGACY,) if VARIANTS[variant][1]=="PU" else ())
+
 COUNT_FIELDS = ["source","endpoint","split","P","N_candidate","U"]
-AUDIT_FIELDS = ["source","endpoint","split","CAS","SMILES","component","representation_group","scaffold","label"]
+AUDIT_FIELDS = ["source","endpoint","split","CAS","SMILES","component","representation_group","scaffold","label","origin_source"]
 USAGE_FIELDS = ["source","algorithm","seed","endpoint","P","N_candidate","U_available","U_used","bags","weak_negative_mass"]
 METRIC_FIELDS = FIELDS + ["train_U","P_to_N","N_to_P"]
 
@@ -153,7 +157,7 @@ def cohorts(sets,fit,val,test,x,tokens):
                 counts.append({"source":source,"endpoint":ep,"split":split,
                   "P":sum(r[key]==P for r in rs),"N_candidate":sum(r[key]==N for r in rs),"U":sum(r[key]=="U" for r in rs)})
                 for r in rs:audit.append({**r,"source":source,"endpoint":ep,"split":split,
-                    "representation_group":group[r["SMILES"]],"label":r[key]})
+                    "representation_group":group[r["SMILES"]],"label":r[key],"origin_source":r.get("source","")})
     partitions=[{r["representation_group"] for r in audit if r["split"]==s} for s in ("fit","validation","evaluation")]
     if any(partitions[i]&partitions[j] for i,j in ((0,1),(0,2),(1,2))):raise ValueError("Representation leakage")
     for variant,(source,mode,_) in VARIANTS.items():
@@ -162,7 +166,14 @@ def cohorts(sets,fit,val,test,x,tokens):
             required=[P,N] if mode=="PN" else [P,"U"] if mode=="PU" else [P,N,"U"]
             if any(sum(r["learning_label"]==k for r in tr)<10 for k in required):
                 raise ValueError("Insufficient fit class: "+variant+" "+ep)
-    return parts,audit,counts
+    pool_audit=[]
+    for i,rs in enumerate((fit,val,test)):
+        for r in rs:
+            g=group[r["SMILES"]]
+            pool_audit.append({**r,"split":("fit","validation","evaluation")[i],
+               "representation_group":g,"priority_split":("fit","validation","evaluation")[priority[g]],
+               "label":r.get("learning_label",r["label_candidate"]) if i<2 else r["label_candidate"]})
+    return parts,audit,counts,pool_audit
 
 def bags_for(labels,mode,weak,seed):
     y=np.asarray(labels)
@@ -183,6 +194,10 @@ def bags_for(labels,mode,weak,seed):
 
 def fit_bundle(method,mode,weak,rows,fp,x,params,seed,threads):
     use=[r for r in rows if r["learning_label"] in ({P,N} if mode=="PN" else {P,"U"} if mode=="PU" else {P,N,"U"})]
+    if method==LEGACY:
+        if mode!="PU":raise ValueError("Legacy PU only")
+        legacy=fit_model("pu",use,fp,seed,threads,10)
+        return {"method":"morgan_rf","prep":{},"models":legacy["model"],"bags":10,"u_used":legacy["n_unlabeled"]}
     rep,head=method.rsplit("_",1)
     if mode=="PN":
         return {"pn":ob.fit_classical(method,use,fp,x,params,seed,threads),"bags":1}
@@ -214,23 +229,26 @@ def measure(stage,variant,method,seed,ep,rows,held,mode,bundle,fp,x,settings,t=N
         y=np.array([int(r["learning_label"]==P) for r in held])
         t=thresholds(y,s,sim,settings["min_ad"],settings["target_precision"],settings["min_decisions"],mode!="PU")
     m,p,_=record(stage,variant,method,seed,ep,known,held,s,sim,settings,t)
-    m.update(train_U=sum(r["learning_label"]=="U" for r in rows) if mode!="PN" else 0,
+    m.update(train_U=bundle.get("u_used",sum(r["learning_label"]=="U" for r in rows)) if mode!="PN" else 0,
        P_to_N=sum(r["reference_label"]==P and r["decision"]=="N_candidate" for r in p),
        N_to_P=sum(r["reference_label"]==N and r["decision"]=="P" for r in p))
     return m,p,t
 
-def train(a,out,parts,fp,x,settings,params,inputs,audit,counts):
+POOL_FIELDS=["source","endpoint","split","CAS","SMILES","component","representation_group","scaffold","label","priority_split"]
+
+def train(a,out,parts,fp,x,settings,params,inputs,audit,counts,pool_audit):
     if any(out.iterdir()):raise ValueError("Output not empty: choose a fresh --run")
     write_csv(out/"cohort_audit.csv",AUDIT_FIELDS,audit)
     write_csv(out/"cohort_counts.csv",COUNT_FIELDS,counts)
+    write_csv(out/"pool_partition_audit.csv",POOL_FIELDS,pool_audit)
     metrics=[];preds=[];records=[];usage=[]
     modeldir=out/"models";modeldir.mkdir()
     for variant,(source,mode,weak) in VARIANTS.items():
-        for method in METHODS:
+        for method in methods_for(variant):
             for seed in SEEDS:
                 for ep in EPS:
                     rows,vv,_=parts[source,ep]
-                    bundle=fit_bundle(method,mode,weak,rows,fp,x,params[method],seed,a.threads)
+                    bundle=fit_bundle(method,mode,weak,rows,fp,x,params.get(method,params["morgan_rf"]),seed,a.threads)
                     path=modeldir/(f"{variant}__{method}__s{seed}__{ep}.joblib")
                     joblib.dump(bundle,path,compress=3)
                     m,p,t=measure("validation",variant,method,seed,ep,rows,vv,mode,bundle,fp,x,settings)
@@ -246,16 +264,16 @@ def train(a,out,parts,fp,x,settings,params,inputs,audit,counts):
                 write_csv(out/"validation_predictions.csv",PRED,preds)
                 write_csv(out/"training_usage.csv",USAGE_FIELDS,usage)
     ranked,excluded=ranking(metrics,list(SEEDS))
-    if excluded or len(ranked)!=len(VARIANTS)*len(METHODS):raise ValueError("Incomplete ranking")
+    if excluded or len(ranked)!=sum(len(methods_for(v)) for v in VARIANTS):raise ValueError("Incomplete ranking")
     write_csv(out/"overall_validation_ranking.csv",RANK_FIELDS,ranked)
     atomic_json(out/"selection.json",{"validation":ranked[0],"primary":"macro_ROC_AUC","tie_break":"macro_AP",
       "status":"exploratory_not_final"})
     atomic_json(out/"training_manifest.json",{"inputs":inputs,"params":params,"settings":settings,
-      "versions":ob.model_versions(),"variants":VARIANTS,"methods":METHODS,"seeds":SEEDS,"models":records,
-      "hashes":{f:sha(out/f) for f in ("cohort_audit.csv","cohort_counts.csv","selection.json","overall_validation_ranking.csv","training_usage.csv","validation_metrics.csv","validation_predictions.csv")},
+      "versions":ob.model_versions(),"variants":VARIANTS,"methods":{v:methods_for(v) for v in VARIANTS},"seeds":SEEDS,"models":records,
+      "hashes":{f:sha(out/f) for f in ("cohort_audit.csv","cohort_counts.csv","pool_partition_audit.csv","selection.json","overall_validation_ranking.csv","training_usage.csv","validation_metrics.csv","validation_predictions.csv")},
       "created_utc":now(),"warning":"U weak contrast, not ground truth; PNU weights are sensitivity settings, not estimated class priors."})
 
-def evaluate(out,parts,fp,x,settings,params,inputs,audit):
+def evaluate(out,parts,fp,x,settings,params,inputs,audit,pool_audit):
     m=json.loads((out/"training_manifest.json").read_text(encoding="utf-8"))
     if m["inputs"]!=inputs or m["params"]!=params or m["settings"]!=settings:raise ValueError("Inputs changed")
     if m["versions"]!=ob.model_versions():raise ValueError("Environment changed")
@@ -263,7 +281,8 @@ def evaluate(out,parts,fp,x,settings,params,inputs,audit):
         if sha(out/f)!=h:raise ValueError("Locked file changed: "+f)
     if read_csv(out/"cohort_audit.csv")!=[{k:str(r.get(k,"")) for k in AUDIT_FIELDS} for r in audit]:
         raise ValueError("Cohort changed")
-    expected={(v,method,seed,ep) for v in VARIANTS for method in METHODS for seed in SEEDS for ep in EPS}
+    if read_csv(out/"pool_partition_audit.csv")!=[{k:str(r.get(k,"")) for k in POOL_FIELDS} for r in pool_audit]:raise ValueError("Raw pool changed")
+    expected={(v,method,seed,ep) for v in VARIANTS for method in methods_for(v) for seed in SEEDS for ep in EPS}
     actual={(r["source"],r["algorithm"],r["seed"],r["endpoint"]) for r in m["models"]}
     if actual!=expected or len(m["models"])!=len(expected):raise ValueError("Incomplete manifest")
     metrics=[];preds=[]
@@ -279,7 +298,7 @@ def evaluate(out,parts,fp,x,settings,params,inputs,audit):
     write_csv(out/"development_metrics.csv",METRIC_FIELDS,metrics)
     write_csv(out/"development_predictions.csv",PRED,preds)
     ranked,excluded=ranking(metrics,list(SEEDS))
-    if excluded or len(ranked)!=len(VARIANTS)*len(METHODS):raise ValueError("Incomplete evaluation")
+    if excluded or len(ranked)!=sum(len(methods_for(v)) for v in VARIANTS):raise ValueError("Incomplete evaluation")
     order={(r["source"],r["algorithm"]):int(r["rank"]) for r in read_csv(out/"overall_validation_ranking.csv")}
     for r in ranked:r["rank"]=order[r["source"],r["algorithm"]]
     write_csv(out/"development_overall.csv",RANK_FIELDS,sorted(ranked,key=lambda r:r["rank"]))
@@ -297,7 +316,17 @@ def smoke():
             assert np.isclose(sum(v for i,v in zip(idx,w) if labels[i]=="U")/w.sum(),.5*weak)
             if mode=="PU":assert not any(labels[i]==N for i in idx)
         assert sorted(seen)==list(range(32,len(labels)))
-    print("Smoke OK: complete U coverage, weights, PU excludes N.")
+    smiles=["CC","CCC","CCCC","CCO","CCCO","CCN","CCCN","CCCl","CCBr","CCF","CO","CN"]
+    rows=[{"SMILES":s,"component":str(i),"learning_label":([P]*4+[N]*4+["U"]*4)[i]} for i,s in enumerate(smiles)]
+    fp={s:fp_for(s) for s in smiles};x={s:np.random.default_rng(i).normal(size=8).astype(np.float32) for i,s in enumerate(smiles)}
+    for method in METHODS:
+        params=ob.baseline_params(method)
+        if method.endswith("_rf"):params["n_estimators"]=5
+        for mode,weak in (("PN",0.),("PU",1.),("PNU",.25)):
+            bundle=fit_bundle(method,mode,weak,rows,fp,x,params,42,1)
+            scores=score_bundle(bundle,rows,fp,x)
+            assert scores.shape==(len(rows),) and np.isfinite(scores).all()
+    print("Smoke OK: complete U coverage, weights, PU excludes N, 12 synthetic model fits.")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -319,13 +348,13 @@ def main():
     base=ROOT/"outputs/kosha_msds";out=base/a.run
     sets,fp,x,tokens,meta,settings,fit,val,test,params,inputs=context(a,base)
     inputs["extended_cache"]=extend_cache(a,base/a.extended_cache,x,tokens,meta,fit,val,test)
-    parts,audit,counts=cohorts(sets,fit,val,test,x,tokens)
+    parts,audit,counts,pool_audit=cohorts(sets,fit,val,test,x,tokens)
     if a.command=="audit":
         for r in counts:print(r)
         print("Audit complete. No models fitted.")
         return
     out.mkdir(parents=True,exist_ok=True)
-    if a.command=="train":train(a,out,parts,fp,x,settings,params,inputs,audit,counts)
-    else:evaluate(out,parts,fp,x,settings,params,inputs,audit)
+    if a.command=="train":train(a,out,parts,fp,x,settings,params,inputs,audit,counts,pool_audit)
+    else:evaluate(out,parts,fp,x,settings,params,inputs,audit,pool_audit)
 
 if __name__=="__main__":main()
