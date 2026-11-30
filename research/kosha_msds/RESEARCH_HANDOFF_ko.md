@@ -1,0 +1,61 @@
+# KM-RET 연구 인수인계 (2026-11-30)
+
+새 ChatGPT 대화에서 이 파일과 OPTIMIZATION_PROTOCOL_ko.md를 먼저 읽고, 사용자가 제출한 최신 실제 ZIP 결과를 직접 확인한 뒤 이어간다. 과거 문구나 파일명만으로 실행 성공/수치를 추정하지 않는다. 저장소 goindoll97-cloud/industryqsar, main, research/kosha_msds. Windows PowerShell D:\semiconducterqsar, conda chemprop(기존) / ghsfm(v1.1 사전학습), KOSHA API 키는 로컬 .env의 KOSHA_MSDS_SERVICE_KEY. 키/원본 자료/개인정보를 GitHub에 올리지 않는다.
+
+## 1. 연구 목표 및 사용자 결정
+구조 기반 AI/QSAR을 이용하여 KOSHA MSDS 제2항의 잠재적 GHS 건강유해성 정보 공백을 스크리닝하고 규제적 근거 검토의 우선순위를 제시한다. 핵심 범위 발암성, 생식세포변이원성, 생식독성, 반복노출 표적장기독성(STOT-RE); 혈액/조혈계 표적장기 자료는 별도 보조 분석. 모델은 구조(SMILES/분자표현)만 입력, 분류정보는 학습 target 및 예측 후 대조용. 실제 위해성/노출 인과/법적 자동 분류/영업비밀 성분 추론을 목표로 하지 않는다.
+
+**사용자가 명확히 선택한 방향:** 항목별 최고 알고리즘 조합을 만들지 않고 4항목 전체 성능이 가장 높은 단일 알고리즘/자료 조합을 선정. Single-task가 우승하면 동일 알고리즘의 4개 독립 학습 모델, multi-task는 한 공유 모델의 4출력. 딥러닝이 반드시 이겨야 하는 것은 아니다. 기존 분류 세부 구분(1,1A,1B,2)은 원천에 보존하고 각 endpoint P로 통합. P는 양성 분류 후보, N은 명시적 비분류 후보(안전/확정 음성 아님), U는 미확인. 원천 U와 예측 abstain U 구분. U를 일괄 음성화 금지. 근거 부족·분류 충돌·구조 부적격은 hold. NITE 비분류 근거는 시험/WOE/read-across 등을 수동 검토해 확정 여부 분리.
+
+## 2. 완료된 버전 및 실제 결과
+수치는 2026-11-30 사용자 업로드 ZIP 내 manifest/summary/metrics에서 확인한 결과이며 구조/학습자료의 확정 독성 검증을 뜻하지 않는다.
+| 버전 | 실제 파일 / 상태 | 주요 결과 |
+|---|---|---|
+| v0.7 | qsar_dataset_v07.zip | KOSHA 구조 2725 CAS, NITE 2412 CAS, train 그룹 3021, 평가 336 CAS/335 그룹/536 행, 확정 N 0 |
+| v0.8 | screening_v08.zip | 60 모델, fit/val/eval component 2274/608/333, 학습 후보 행 P2193/N835/U10489; 평가 대표 534 endpoint-component 행. RF/SVM/XGB, Tanimoto, OneClass, Bagging PU |
+| v0.9 | graph_benchmark_v09.zip | 24 ML + 24 DL, MLP/GCN/AttentiveFP, Chemprop 보류. 단일 seed |
+| v1.0 | overall_benchmark_v10.zip | 11 모델 유형, 22 source/algorithm 조합, 192 모델, 3 seed; MT 학습 도입. 검증 및 평가 각각 264 endpoint 기록 |
+| v1.1 | foundation_benchmark_v11.zip | 신규 8 유형, 156 모델, 누적 유형19/조합38/모델348, 1603 고유 SMILES 임베딩, 신규 검증/평가 각각 192 endpoint 기록 |
+| v1.2 | optimization_benchmark.py | 코드 및 연구 설계 구축; 사용자 실제 audit/test/train/evaluate 실행 결과 대기 |
+
+v1.1 실제 순위(국내외 통합 학습, 3 seed macro 평균):
+| 알고리즘 | validation AUC | development AUC | development AP |
+|---|---:|---:|---:|
+| RF | .827572 | .689468 | .642475 |
+| SVM | .824993 | .706612 | .647473 |
+| ChemBERTa-SVM | .818026 | .732489 | .653937 |
+| ChemBERTa-RF | .792861 | .713431 | .654615 |
+| MoLFormer-SVM | .814528 | .669338 | .636648 |
+| MT-GCN | .758465 | .681173 | .677189 |
+
+기존 validation 기준 1위 통합 RF, 기존 개발평가 AUC 최고 통합 ChemBERTa-SVM, AP 및 top10% precision 유력 MT-GCN(.677189/.777280). 절대로 기존 평가를 보고 최종 모델을 확정하지 않는다. 위 수치는 새 v1.2 충돌 제거 cohort와 직접 비교 불가. v1.1 encoder: MoLFormer XL-both-10pct 768-d, ChemBERTa-77M-MLM 384-d. 양쪽 unknown token 구조0; ChemBERTa 분리 간 동일 토큰 구조41(학습16/검증9/평가16), 동일 임베딩 구조6. 토큰화 정보 손실 주의. 공개 체크포인트 원래 사전학습과 평가 구조 중복 가능. 새로운 encoder 추가보다 최적화·검증 우선.
+
+업로드 ZIP SHA256(파일 식별용; 로컬 원본 CSV 해시는 각 manifest에 기록):
+- qsar_dataset_v07: ba6b5d974e0540622b9a5ee6f2fe429d1a64115a57fc40d0b20a3a4ed0119ca0
+- screening_v08: 51ad79548a88760f3c10f17cbae0a8c2f07f1994bfcf53df9d1c8af509ee3167
+- graph_benchmark_v09: abba474766c19264fc53fc97df6ca14effd63c350c065642b6f68eca7f5488f4
+- overall_benchmark_v10: f8294215eb8bab1b1159b653f9e866d5562a23a15e8941f8430c578fd8e95230
+- foundation_benchmark_v11: 205a5e48b8349a9ecbbc352b7610b261e27070dd99322165286670e42f578357
+
+## 3. 현재 데이터·방법론 한계
+- v0.7 평가 원천 NITE, 국내 MSDS 공백 후보. 이미 여러 차례 열어 본 개발용 평가이며 독립 외부 테스트 아님. source 비교는 표본수, 라벨 분포 및 원천에 의한 confounding 가능. 국내 N 확정 없음.
+- v0.8 구조 component는 CAS/group/connectivity/identical Morgan fingerprint의 전이적 합집합. nonempty scaffold를 fit/val 분리에 이용. v0.8 fit-eval scaffold 중복이 있었으므로 완전 신규 scaffold 검증 아님. 3 seed 반복은 동일 split에서 학습 변동만 반영. 
+- v1.0 통합 fit P/N: 발암323/166, 변이원186/349, 생식426/129, STOT633/17. 내부 validation STOT N7, 개발평가 N11뿐. 평가 4항목 P/N: 27/39,21/163,86/37,150/11. AP/precision은 prevalence 영향, ROC-AUC만으로 현장 screening 품질 보장 불가.
+- score는 실제 독성 확률 아님. Morgan similarity AD>=.4, validation empirical precision>=.8 및 support>=10으로 P/N 후보 문턱 설정. U=판정 보류. 양성 recall 및 N false-negative/coverage 보고. 문턱은 독립 교정 필요. 특히 STOT의 높은 AP는 prevalence 영향을 받음. 모델/threshold 선택 후 신규 자료에서 확인.
+- 데이터 또는 모델의 원본 체크포인트가 업로드 ZIP에 포함되지 않은 경우 체크포인트 재학습 검증했다고 쓰지 않는다. v1.2 코드 신규 전체 실행 검증은 아직 안 됨.
+
+## 4. 바로 다음 실행 및 결과 분석
+OPTIMIZATION_PROTOCOL_ko.md의 명령 실행. 기존 v0.7/v0.8/v1.0/v1.1 및 원래 foundation_embeddings_v11/chemberta의 NPZ/token audit/manifest 유지. v1.2 common collision purge 및 3-fold scaffold CV로 7개 후보의 공통 hyperparameter 최적화, 최종 3 seed 반복, validation에서 overall 하나 선택, 개발평가 별도 실행. 사용자 결과 ZIP optimization_benchmark_v12.zip 요청. 실제 ZIP 열어 cohort/결과 수치/해시/selection 검토, fold간 구조/표현/scaffold 격리, fold별 class counts 및 trial0 대비 best CV 변화, validation vs development 변화, macro AP/recall/top-k/coverage, N false-negative, training loss 확인. 원본 임베딩이 없으면 직접 검증 범위를 명시한다.
+
+## 5. 후속 로드맵 — 아직 완료하지 않음
+A. v1.2 최적화 및 복합 표현 실험. 신규 후보 무한 확장 금지.
+B. 전체 적격 자료 활용 실험: supervised B_NITE P/N 및 C_combined P/N, 국내 A_KOSHA P/U, 국내외 P/N/U(PNU/준지도) 비교. 기존 v0.8 PU baseline 유지. U는 pseudo-negative 확정 금지; PU class-prior/SCAR 가정 및 불확실성 민감도 검토, verified N과 후보 N 구분. 분자 encoder cache를 적격 U 구조까지 새로 확장해야 하며 모든 split 및 token collision 관리 재구축. U의 학습 사용은 오직 train component, held-out U는 학습 금지. A/B/C/D 공통 평가에서 비교; source/규모 효과는 별도 비교.
+C. 전체 단일 알고리즘의 사전 지정 종합 선정: 현재 개발 실험의 주 기준 macro ROC-AUC, 동률 macro AP. 연구 목적상 recall/top-k 및 오판/coverage 제약을 신규 검증자료 열기 전에 확정. 필요시 nested scaffold CV 및 그룹 bootstrap, 동일 그룹 paired 비교; 검증 재사용 편향 설명.
+D. 독립 외부 검증 및 라벨 검토: 신규 출처/시점/물질을 확보하고 분류 근거를 확인, 기존 CAS/connectivity/fp/scaffold 및 사전학습 표현 중복 점검; 평가셋으로 모델/문턱 조정 금지. 실제 hazard omission 여부는 법적 분류가 아니라 전문가 근거 검토 대상으로 보고.
+E. 최적 알고리즘 확정 후 전체 적격 개발자료(이전 fit+val, 필요한 경우 이미 탐색에 사용된 자료를 명시적으로 개발로 전환) 재학습. 독립 테스트는 학습/교정에서 완전히 제외. 실사용 threshold는 out-of-fold 또는 별도 calibration. 신규 물질 inference CLI, P/N/U와 근거/AD/우선순위, XAI(부분구조/SHAP 등; 인과 근거 아님), 재현성 문서. v2.0 실무 screening framework.
+F. 연구 제목 후보: 분자구조 기반 AI를 활용한 화학물질의 잠재적 GHS 유해성 스크리닝 및 규제적 검토 우선순위 평가체계 개발. 연구 결과의 핵심은 분자표현/학습방식 공정 비교, 미확인 정보 활용 및 독립 검증에 있음.
+
+## 6. 새 대화 시작 문장
+"GitHub goindoll97-cloud/industryqsar의 main 브랜치 research/kosha_msds/RESEARCH_HANDOFF_ko.md와 OPTIMIZATION_PROTOCOL_ko.md를 먼저 읽고, KM-RET 연구를 현재 단계부터 이어가 줘. 유해성별 모델 조합 대신 네 항목 전체 성능 기준 단일 알고리즘을 선정하고, 업로드한 최신 결과를 직접 검증해 줘."
+
+위 파일은 연구 현황·결정사항의 기준점이며 실제 실행 후 최신 결과 및 다음 작업에 맞게 갱신한다.
