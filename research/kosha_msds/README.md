@@ -1,3 +1,7 @@
+# KM-RET v0.9 — Machine Learning vs Graph Deep Learning
+
+**실행 안내:** [GRAPH_BENCHMARK_PROTOCOL_ko.md](GRAPH_BENCHMARK_PROTOCOL_ko.md). v0.8과 동일한 P/N 후보 학습/검증/평가 분리에서 RF/SVM/XGBoost와 MLP/GCN/AttentiveFP/Chemprop v2를 비교한다. 기존 PU 모델은 참고군이며 다중과제 및 파운데이션 모델은 후속 실험이다.
+
 # KM-RET v0.8 — GHS 스크리닝 학습 및 추론
 
 **실행 안내:** [SCREENING_MODEL_PROTOCOL_ko.md](SCREENING_MODEL_PROTOCOL_ko.md). 항목별 P/N 후보와 P/U 학습, 동일 fingerprint 격리, 골격 기반 검증 분리, 모델 저장·추론 및 P/N 후보/U 판정. 후보 라벨 성능은 독성 확정 또는 법적 분류를 의미하지 않는다.
