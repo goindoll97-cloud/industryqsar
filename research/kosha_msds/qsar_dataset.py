@@ -191,14 +191,14 @@ def build(a,out,krdir,jpdir):
              "train_groups":len({r["group"] for r in rows if r["partition"]=="train_candidate"}),
              "confirmed_negative":0,"warning":"Candidate labels; no validated negative, no final external test. Shared source evidence and near-neighbor/scaffold leakage require further review."}
     atomic_json(out/"dataset_summary.json",summary)
-    atomic_json(manifest,{"config":config,"evaluation_sha256":sha(out/"evaluation_candidates.csv"),"created_utc":now()})
+    atomic_json(manifest,{"config":config,"evaluation_sha256":sha(out/"evaluation_candidates.csv"),"train_ledger_sha256":sha(out/"source_candidates.csv"),"created_utc":now()})
     print(json.dumps(summary,ensure_ascii=False,indent=2))
 
 def baseline(out):
     """Fixed, exploratory max-Tanimoto ranking; no hyperparameter fitting or test tuning."""
     from sklearn.metrics import average_precision_score, roc_auc_score
     manifest=json.loads((out/"dataset_manifest.json").read_text(encoding="utf-8"))
-    if sha(out/"evaluation_candidates.csv")!=manifest["evaluation_sha256"]:raise ValueError("Evaluation changed")
+    if sha(out/"evaluation_candidates.csv")!=manifest["evaluation_sha256"] or sha(out/"source_candidates.csv")!=manifest["train_ledger_sha256"]:raise ValueError("Frozen dataset changed")
     rows=read_csv(out/"source_candidates.csv");test=read_csv(out/"evaluation_candidates.csv")
     train=[r for r in rows if r["partition"]=="train_candidate"]
     isolated_cas={r["CAS"] for r in test};isolated_group={r["group"] for r in test}
