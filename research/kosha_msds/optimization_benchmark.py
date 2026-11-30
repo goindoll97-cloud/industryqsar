@@ -36,6 +36,14 @@ CV_FIELDS=["source","algorithm","trial","fold","endpoint","train_P","train_N","t
 TRIAL_FIELDS=["source","algorithm","trial","macro_ROC_AUC","macro_AP","params"]
 BEST_FIELDS=["source","algorithm","trial","cv_macro_ROC_AUC","cv_macro_AP","params"]
 
+def model_versions():
+    from importlib.metadata import version,PackageNotFoundError
+    v=version_info()
+    for pkg in ("torch-geometric","optuna"):
+        try:v[pkg]=version(pkg)
+        except PackageNotFoundError:v[pkg]="not installed"
+    return v
+
 def label(r,split):
     return r["label_candidate"] if split=="evaluation" else r["learning_label"]
 
@@ -148,7 +156,7 @@ def fit_classical(method,rs,fp,x,params,seed,threads):
             min_samples_leaf=params["min_samples_leaf"],max_features=params["max_features"],
             class_weight=params["class_weight"],n_jobs=threads,random_state=seed)
     else:
-        model=SVC(C=params["C"],gamma=params["gamma"],kernel=params["kernel"],class_weight=params["class_weight"])
+        model=SVC(C=params["C"],gamma=params.get("gamma","scale"),kernel=params["kernel"],class_weight=params["class_weight"])
     model.fit(xx,y)
     return {"model":model,"prep":prep,"method":method}
 
@@ -209,10 +217,10 @@ def suggest(trial,method):
                 "min_samples_leaf":trial.suggest_categorical("min_samples_leaf",[1,2,4,8]),
                 "max_features":trial.suggest_categorical("max_features",["sqrt","log2",.25,.5]),
                 "class_weight":trial.suggest_categorical("class_weight",["balanced","balanced_subsample",None])}
-    p={"C":trial.suggest_categorical("C",[.1,.3,1.,3.,10.,30.]),
-       "gamma":trial.suggest_categorical("gamma",["scale",.001,.01,.1,1.]),
-       "kernel":trial.suggest_categorical("kernel",["rbf","linear"]),
+    kernel=trial.suggest_categorical("kernel",["rbf","linear"])
+    p={"C":trial.suggest_categorical("C",[.1,.3,1.,3.,10.,30.]),"kernel":kernel,
        "class_weight":trial.suggest_categorical("class_weight",["balanced",None])}
+    if kernel=="rbf":p["gamma"]=trial.suggest_categorical("gamma",["scale",.001,.01,.1,1.])
     if rep=="hybrid":p["alpha"]=trial.suggest_categorical("alpha",[.2,.5,.8])
     return p
 
@@ -320,7 +328,7 @@ def optimize(a,base,out):
     atomic_json(out/"training_manifest.json",{"inputs":inputs,"settings":vars(a),"fold_info":fold_info,"decision_settings":settings,
         "cohort_sha256":sha(out/"cohort_audit.csv"),"selection_sha256":sha(out/"selection.json"),
         "ranking_sha256":sha(out/"overall_validation_ranking.csv"),"models":records,
-        "versions":{**version_info(),"optuna":optuna.__version__},"created_utc":now(),
+        "versions":model_versions(),"created_utc":now(),
         "warning":"Previously inspected validation and development evaluation; no independent performance claim. CV is optimization, not nested generalization estimation."})
     print("Optimization complete. Selected",chosen["source"],chosen["algorithm"],flush=True)
 
@@ -331,8 +339,12 @@ def evaluate(a,base,out):
         raise ValueError("Input or fold definition changed")
     if any(sha(out/f)!=m[k] for f,k in (("cohort_audit.csv","cohort_sha256"),("selection.json","selection_sha256"),("overall_validation_ranking.csv","ranking_sha256"))):
         raise ValueError("Locked cohort/selection changed")
+    recorded=read_csv(out/"cohort_audit.csv")
+    rebuilt=[{k:str(r.get(k,"")) for k in AUDIT} for r in audit]
+    if recorded!=rebuilt:raise ValueError("Rebuilt cohort or fold rows changed")
+    current=model_versions()
     for pkg in ("torch","numpy","scikit-learn","joblib","rdkit","torch-geometric"):
-        if pkg in m["versions"] and version_info().get(pkg)!=m["versions"][pkg]:raise ValueError("Environment changed: "+pkg)
+        if current[pkg]!=m["versions"][pkg]:raise ValueError("Environment changed: "+pkg)
     a.batch_size=m["settings"]["batch_size"]
     graph_rows={r["SMILES"] for _,_,ev in sets.values() for r in ev}
     graphs=graph_cache(sorted(graph_rows)) if any(r["algorithm"]=="mt_gcn" for r in m["models"]) else {}
@@ -354,7 +366,7 @@ def evaluate(a,base,out):
     write_csv(out/"development_metrics.csv",FIELDS,metrics);write_csv(out/"development_predictions.csv",PRED,preds)
     ranked,_=ranking(metrics,list(SEEDS))
     order={(r["source"],r["algorithm"]):int(r["rank"]) for r in read_csv(out/"overall_validation_ranking.csv")}
-    if len(ranked)!=len(order):raise ValueError("Incomplete evaluation")
+    if {(r["source"],r["algorithm"]) for r in ranked}!=set(order):raise ValueError("Incomplete evaluation")
     for r in ranked:r["rank"]=order[r["source"],r["algorithm"]]
     write_csv(out/"development_overall.csv",RANK_FIELDS,sorted(ranked,key=lambda r:r["rank"]))
     atomic_json(out/"development_manifest.json",{"training_manifest_sha256":sha(out/"training_manifest.json"),
