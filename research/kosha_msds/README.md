@@ -1,3 +1,7 @@
+# KM-RET v0.8 — GHS 스크리닝 학습 및 추론
+
+**실행 안내:** [SCREENING_MODEL_PROTOCOL_ko.md](SCREENING_MODEL_PROTOCOL_ko.md). 항목별 P/N 후보와 P/U 학습, 동일 fingerprint 격리, 골격 기반 검증 분리, 모델 저장·추론 및 P/N 후보/U 판정. 후보 라벨 성능은 독성 확정 또는 법적 분류를 의미하지 않는다.
+
 # KM-RET v0.7 — QSAR 후보 데이터셋 구축
 
 **실행 안내:** [QSAR_DATASET_PROTOCOL_ko.md](QSAR_DATASET_PROTOCOL_ko.md). 기존 데이터 보존, 구조 그룹 기반 격리, 분류 후보/근거 검토, 기초 Tanimoto 비교, NITE 기반 별도 국내 확대군. 최종 독성 라벨 및 외부검증은 미확정.
