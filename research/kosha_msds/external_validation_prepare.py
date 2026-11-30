@@ -44,7 +44,9 @@ def lock_data(base):
             raise ValueError("Local model integrity mismatch: "+r["file"])
     src=base/"qsar_dataset_v07"
     rows,test,review,manifest=load_inputs(src)
-    old_inputs=read_json(base/"optimization_benchmark_v12"/"training_manifest.json")["inputs"]["v08"]
+    old_manifest=base/"optimization_benchmark_v12"/"training_manifest.json"
+    if sha(old_manifest)!=m["inputs"]["v12_manifest"]:raise ValueError("v1.2 manifest mismatch")
+    old_inputs=read_json(old_manifest)["inputs"]["v08"]
     if sha(src/"dataset_manifest.json")!=old_inputs["dataset_manifest"] or sha(src/"review_queue.csv")!=old_inputs["review"]:
         raise ValueError("Original source changed")
     return {
