@@ -1,3 +1,9 @@
+# KM-RET v1.2 — Hybrid Representation & Hyperparameter Optimization
+
+**새 대화 / 연구 인수인계:** [RESEARCH_HANDOFF_ko.md](RESEARCH_HANDOFF_ko.md) — 연구 목표, 사용자 결정, v0.7~v1.1 실제 결과 및 해시, 데이터 원칙, 후속 로드맵과 새 대화 시작 문장.
+
+**현재 실험:** [OPTIMIZATION_PROTOCOL_ko.md](OPTIMIZATION_PROTOCOL_ko.md) — 동일 충돌 제거 cohort, 학습자료 내부 3-fold scaffold CV, Optuna, Morgan/ChemBERTa/Hybrid RF·SVM 및 MT-GCN, 전체 4개 항목 기준 단일 알고리즘 선정. 기존 독립 평가 한계 유지. 코드 구축 단계이며 실행 결과는 아직 미확인.
+
 # KM-RET v1.1 — Frozen Molecular Foundation Model Benchmark
 
 **실행 안내:** [FOUNDATION_BENCHMARK_PROTOCOL_ko.md](FOUNDATION_BENCHMARK_PROTOCOL_ko.md). MoLFormer 및 ChemBERTa-2 임베딩에 RF/SVM/MLP/MT-MLP를 적용하여 기존 v1.0과 동일한 4개 유해성·3 seed 조건으로 비교한다. 임베딩 캐시와 모델 선정 및 개발평가를 분리한다. MoLFormer custom code 사용은 명시적으로 허용해야 한다. 후보 라벨 및 독립 검증 한계 유지.
