@@ -1,3 +1,7 @@
+# KM-RET v1.1 — Frozen Molecular Foundation Model Benchmark
+
+**실행 안내:** [FOUNDATION_BENCHMARK_PROTOCOL_ko.md](FOUNDATION_BENCHMARK_PROTOCOL_ko.md). MoLFormer 및 ChemBERTa-2 임베딩에 RF/SVM/MLP/MT-MLP를 적용하여 기존 v1.0과 동일한 4개 유해성·3 seed 조건으로 비교한다. 임베딩 캐시와 모델 선정 및 개발평가를 분리한다. MoLFormer custom code 사용은 명시적으로 허용해야 한다. 후보 라벨 및 독립 검증 한계 유지.
+
 # KM-RET v1.0 — Overall Model Selection & Multi-task Benchmark
 
 **실행 안내:** [OVERALL_BENCHMARK_PROTOCOL_ko.md](OVERALL_BENCHMARK_PROTOCOL_ko.md). 동일한 데이터 분리에서 11개 알고리즘 유형(RF/SVM/XGB, single 및 multi-task MLP/GCN/GINE/AttentiveFP)을 3 seed로 비교한다. 전체 4개 항목 macro ROC-AUC 기반 내부 검증 순위로 알고리즘·출처 조합 하나를 선정한 후 기존 개발용 평가를 별도 실행한다. 후보 라벨 및 독립 검증 한계 유지.
