@@ -1,3 +1,7 @@
+# KM-RET v1.0 — Overall Model Selection & Multi-task Benchmark
+
+**실행 안내:** [OVERALL_BENCHMARK_PROTOCOL_ko.md](OVERALL_BENCHMARK_PROTOCOL_ko.md). 동일한 데이터 분리에서 11개 알고리즘 유형(RF/SVM/XGB, single 및 multi-task MLP/GCN/GINE/AttentiveFP)을 3 seed로 비교한다. 전체 4개 항목 macro ROC-AUC 기반 내부 검증 순위로 알고리즘·출처 조합 하나를 선정한 후 기존 개발용 평가를 별도 실행한다. 후보 라벨 및 독립 검증 한계 유지.
+
 # KM-RET v0.9 — Machine Learning vs Graph Deep Learning
 
 **실행 안내:** [GRAPH_BENCHMARK_PROTOCOL_ko.md](GRAPH_BENCHMARK_PROTOCOL_ko.md). v0.8과 동일한 P/N 후보 학습/검증/평가 분리에서 RF/SVM/XGBoost와 MLP/GCN/AttentiveFP/Chemprop v2를 비교한다. 기존 PU 모델은 참고군이며 다중과제 및 파운데이션 모델은 후속 실험이다.
