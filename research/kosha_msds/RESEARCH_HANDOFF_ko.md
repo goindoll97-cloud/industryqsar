@@ -59,3 +59,7 @@ F. 연구 제목 후보: 분자구조 기반 AI를 활용한 화학물질의 잠
 "GitHub goindoll97-cloud/industryqsar의 main 브랜치 research/kosha_msds/RESEARCH_HANDOFF_ko.md와 OPTIMIZATION_PROTOCOL_ko.md를 먼저 읽고, KM-RET 연구를 현재 단계부터 이어가 줘. 유해성별 모델 조합 대신 네 항목 전체 성능 기준 단일 알고리즘을 선정하고, 업로드한 최신 결과를 직접 검증해 줘."
 
 위 파일은 연구 현황·결정사항의 기준점이며 실제 실행 후 최신 결과 및 다음 작업에 맞게 갱신한다.
+
+## 7. 최신 업데이트 (2026-11-30, v1.2 실제 결과 확인 / v1.3 구축)
+이 절은 위의 v1.2 결과 대기 상태를 대체한다. 사용자 업로드 `optimization_benchmark_v12(1).zip` 내부 15개 결과 파일을 직접 검사함. 168 trials, 2016 CV endpoint records, 150 최종 모델 manifest, validation/development 각각 168 metrics 및 21084/22428 prediction records. SHA256 및 ROC-AUC/AP 재계산 일치. v1.2 내부 검증 기준 잠정 1위 C_combined Morgan-SVM (.827622), 2위 C_combined Hybrid-SVM (.825069); 개발평가 AUC .707988/.733658이나 개발평가로 재선정하지 않음. STOT-RE N 후보 부족 및 변이원성 양성의 N 판정 문제 지속. 원본 모델 및 임베딩 자체 재현성은 확인 못함.
+다음 실행은 `ALL_DATA_PROTOCOL_ko.md`의 v1.3 절차. `all_data_benchmark.py`를 main에 추가함. 39 algorithm/source/regime 조합, 468 model/ensemble bundles 계획. 국내외 적격 P/N/U, 세 SVM 표현 및 Morgan-RF, legacy bagging PU baseline. U 전부는 신규 PU/PNU의 적격 train U에 한정, weak contrast로 사용. 독립 테스트 없음. 사용자 환경에서 smoke/audit/train/evaluate 실행 전이며 실제 v1.3 결과 없음. 최신 결과 ZIP `all_data_benchmark_v13.zip` 요청. 이후 독립 외부 검증 및 확정 라벨/문턱 검토. 새 대화에서는 이 문서 및 ALL_DATA_PROTOCOL_ko.md를 먼저 읽고 실제 제출 ZIP을 확인한다.
