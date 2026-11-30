@@ -105,8 +105,9 @@ def embed(name,smiles,a):
     limit=min(a.max_tokens,int(getattr(model.config,"max_position_embeddings",a.max_tokens) or a.max_tokens))
     for start in range(0,len(smiles),a.embed_batch):
         batch=smiles[start:start+a.embed_batch]
-        encoded=tok(batch,padding=True,truncation=False,return_tensors="pt",return_special_tokens_mask=True)
-        special=encoded.pop("special_tokens_mask")
+        encoded=tok(batch,padding=True,truncation=False,return_tensors="pt",return_token_type_ids=False,
+                    return_special_tokens_mask=name=="chemberta")
+        special=encoded.pop("special_tokens_mask",None)
         attention=encoded["attention_mask"];ids=encoded["input_ids"]
         if int(attention.sum(1).max())>limit:
             i=int(attention.sum(1).argmax());raise ValueError(f"Token limit {limit} exceeded for SMILES {batch[i]}; no truncation permitted")
@@ -234,7 +235,7 @@ def baseline_metrics(baseline,sets,stage,bm):
     out=[];seen=set()
     for r in ms:
         s,m,seed,e=key=(r["source"],r["algorithm"],int(r["seed"]),r["endpoint"])
-        if key in seen or key not in expected:raise ValueError("v1.0 metric key mismatch")
+        if key in seen or key not in expected or r["stage"]!=stage:raise ValueError("v1.0 metric key/stage mismatch")
         seen.add(key)
         rs=sets[s,e][1 if stage=="validation" else 2];refkey="learning_label" if stage=="validation" else "label_candidate"
         reference={(v["CAS"],v["SMILES"],v["component"]):v[refkey] for v in rs}
@@ -258,12 +259,18 @@ def train(a,sets,fps,settings,bm,baseline,cache,out,inputs):
     if (a.epochs,a.hidden,a.batch_size)!=(bm["settings"]["epochs"],bm["settings"]["hidden"],bm["settings"]["batch_size"]):
         raise ValueError("Match v1.0 epoch/hidden/batch settings for this comparison")
     old=baseline_metrics(baseline,sets,"validation",bm)
-    metrics=[];preds=[];records=[];losses=[];collisions=[];cache_hashes={};cache_meta={}
+    metrics=[];preds=[];records=[];losses=[];collisions=[];quality=[];cache_hashes={};cache_meta={}
     modeldir=out/"models";modeldir.mkdir()
     for encoder in a.encoders.split(","):
         x,audit,meta=load_cache(encoder,sets,cache)
         cache_hashes[encoder]=sha(cache/encoder/"embedding_manifest.json");cache_meta[encoder]=meta
-        collisions.extend(collision_audit(encoder,sets,x,audit))
+        cc=collision_audit(encoder,sets,x,audit);collisions.extend(cc)
+        for j,split in enumerate(("fit","validation","evaluation")):
+            ss={r["SMILES"] for parts in sets.values() for r in parts[j]}
+            quality.append({"encoder":encoder,"split":split,"structures":len(ss),
+                 "unknown_token_structures":sum(int(audit[s]["unknown_tokens"])>0 for s in ss),
+                 "token_collision_structures":len({r["SMILES"] for r in cc if r["kind"]=="token" and r["SMILES"] in ss}),
+                 "embedding_collision_structures":len({r["SMILES"] for r in cc if r["kind"]=="embedding" and r["SMILES"] in ss})})
         for source in SOURCES:
             task_rows={ep:sets[source,ep][0] for ep in EPS}
             for head in HEADS:
@@ -277,7 +284,7 @@ def train(a,sets,fps,settings,bm,baseline,cache,out,inputs):
                         if head in ("rf","svm"):joblib.dump(model,path,compress=3)
                         else:
                             torch.save({"state_dict":{k:v.detach().cpu() for k,v in model.state_dict().items()},
-                                  "mean":torch.tensor(scaler.mean_,dtype=torch.float32),"scale":torch.tensor(scaler.scale_,dtype=torch.float32),
+                                  "mean":torch.tensor(scaler.mean_,dtype=torch.float64),"scale":torch.tensor(scaler.scale_,dtype=torch.float64),
                                   "tasks":tasks,"dim":len(next(iter(x.values()))),"hidden":a.hidden},path)
                             losses.extend({"model":ident,"epoch":i+1,"loss":v} for i,v in enumerate(loss))
                         th={}
@@ -296,6 +303,7 @@ def train(a,sets,fps,settings,bm,baseline,cache,out,inputs):
     write_csv(out/"overall_validation_ranking.csv",RANK_FIELDS,ranked)
     write_csv(out/"selection_exclusions.csv",["source","algorithm","reason"],excluded)
     write_csv(out/"representation_collisions.csv",["encoder","kind","hash","SMILES","split","unknown_tokens"],collisions)
+    write_csv(out/"embedding_quality.csv",["encoder","split","structures","unknown_token_structures","token_collision_structures","embedding_collision_structures"],quality)
     winner=ranked[0]
     atomic_json(out/"selection.json",{"source":winner["source"],"algorithm":winner["algorithm"],"validation":winner,
         "primary":"mean_seed_macro_ROC_AUC","tie_break":"mean_seed_macro_AP then lexical","status":"exploratory_not_external_validation"})
@@ -311,6 +319,9 @@ def evaluate(a,sets,fps,settings,bm,baseline,cache,out,inputs):
         raise ValueError("Source/baseline changed")
     if sha(out/"selection.json")!=manifest["selection_sha256"] or sha(out/"overall_validation_ranking.csv")!=manifest["ranking_sha256"]:
         raise ValueError("Selection changed")
+    current=version_info()
+    for pkg in ("torch","numpy","scikit-learn","joblib"):
+        if current[pkg]!=manifest["versions"][pkg]:raise ValueError("Evaluation environment differs: "+pkg)
     a.batch_size=manifest["settings"]["batch_size"]
     old=baseline_metrics(baseline,sets,"development_evaluation",bm)
     metrics=[];preds=[]
@@ -327,7 +338,7 @@ def evaluate(a,sets,fps,settings,bm,baseline,cache,out,inputs):
                 ck=torch.load(path,map_location="cpu",weights_only=True)
                 if ck["tasks"]!=tasks:raise ValueError("Checkpoint task mismatch")
                 model=make_mlp(ck["dim"],ck["hidden"],len(tasks)).to(a.device);model.load_state_dict(ck["state_dict"])
-                scaler=(ck["mean"].numpy(),ck["scale"].numpy())
+                scaler=StandardScaler();scaler.mean_=ck["mean"].numpy();scaler.scale_=ck["scale"].numpy();scaler.n_features_in_=ck["dim"]
             for j,ep in enumerate(tasks):
                 tr,_,ev=sets[source,ep]
                 s=predict(head,model,scaler,ev,x,a)[:,j]
