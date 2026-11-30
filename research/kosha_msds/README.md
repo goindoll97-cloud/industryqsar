@@ -1,3 +1,7 @@
+# KM-RET v0.7 — QSAR 후보 데이터셋 구축
+
+**실행 안내:** [QSAR_DATASET_PROTOCOL_ko.md](QSAR_DATASET_PROTOCOL_ko.md). 기존 데이터 보존, 구조 그룹 기반 격리, 분류 후보/근거 검토, 기초 Tanimoto 비교, NITE 기반 별도 국내 확대군. 최종 독성 라벨 및 외부검증은 미확정.
+
 # KM-RET v0.6 — 독성 분류 근거 결합 및 외부 검증 후보 감사
 
 **실행 안내:** [NITE_EVIDENCE_PROTOCOL_ko.md](NITE_EVIDENCE_PROTOCOL_ko.md). 기존 국내·일본 자료 보존, 분류 근거 연결, 표적장기 후보 추출, 정확 CAS 조회 및 잠정 구조 중복 감사. 최종 독성 라벨이나 모델은 아직 확정하지 않는다.
