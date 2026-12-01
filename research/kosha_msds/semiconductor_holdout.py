@@ -7,6 +7,7 @@ import json
 import re
 from collections import defaultdict, Counter
 from pathlib import Path
+from packaging.version import Version
 
 import joblib
 import numpy as np
@@ -45,7 +46,10 @@ def checked_inputs(base):
     src=base/"qsar_dataset_v07"; prev=base/"all_data_benchmark_v13"
     v12=base/"optimization_benchmark_v12"/"training_manifest.json"
     m=jread(prev/"training_manifest.json")
-    if m["versions"]["rdkit"]!=rdBase.rdkitVersion:raise ValueError("Use the original v1.3 RDKit version")
+    # Distribution metadata may omit leading zeroes (2025.9.5 vs 2025.09.5).
+    saved_rdkit=m["versions"]["rdkit"]
+    if Version(saved_rdkit)!=Version(rdBase.rdkitVersion):
+        raise ValueError(f"Use original v1.3 RDKit version: saved={saved_rdkit}, current={rdBase.rdkitVersion}")
     if sha(v12)!=m["inputs"]["v12_manifest"]:raise ValueError("v1.2 linkage mismatch")
     for f,h in m["hashes"].items():
         if sha(prev/f)!=h:raise ValueError("v1.3 locked output changed: "+f)
@@ -404,6 +408,9 @@ def evaluate(base,out,strict):
     print("Evaluation complete. Missing macro values mean insufficient reference classes; do not impute.")
 
 def smoke():
+    assert Version("2025.9.5")==Version("2025.09.5")
+    assert Version("2025.9.4")!=Version("2025.09.5")
+    assert Version("2025.9.5rc1")!=Version("2025.09.5")
     # Synthetic CAS/structure alias and transitive scaffold checks; no real labels.
     def r(c,s):
         z=structure(s)
