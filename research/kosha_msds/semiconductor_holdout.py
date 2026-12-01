@@ -28,7 +28,7 @@ SPLITS = ("fit","validation","general_evaluation")
 COHORT = ["CAS","SMILES","endpoint","label","split","component","scaffold","origin_source"]
 TARGET = ["target_id","CAS","chemical","SMILES","structure_status","process","process_source_ids",
           "process_evidence_level","structure_source","component","scaffold","eligibility","reason"]
-REF = TARGET+["endpoint","reference_label","reference_source","reference_status","metric_representative"]
+REF = TARGET+["endpoint","reference_label","reference_source","reference_status","metric_representative","domestic_status","domestic_label"]
 PRED = ["regime","seed","endpoint","stage","CAS","SMILES","component","reference_label","reference_status",
         "metric_representative","score","nearest_train_similarity","decision","reason"]
 METRICS = ["regime","seed","endpoint","stage","train_P","train_N","train_U","bags","reference_P","reference_N",
@@ -58,7 +58,13 @@ def checked_inputs(base):
            prev/"pool_partition_audit.csv",v12,PANEL]
     inputs={str(f.relative_to(ROOT)).replace("\\","/"):sha(f) for f in files}
     inputs["script_sha256"]=sha(Path(__file__))
+    for name in ("all_data_benchmark.py","optimization_benchmark.py","screening_model.py","graph_benchmark.py",
+                 "external_validation_prepare.py","qsar_dataset.py","collect.py","expand500.py","ghs_gap.py"):
+        f=Path(__file__).resolve().parent/name
+        inputs[f.relative_to(ROOT).as_posix()]=sha(f)
     params=m["params"][METHOD]
+    if params!={"C":1.,"kernel":"rbf","gamma":"scale","class_weight":"balanced"}:
+        raise ValueError("Unexpected v1.3 Morgan-SVM configuration; protocol fixes the baseline, no tuning")
     settings=m["settings"]
     if (settings["min_ad"],settings["target_precision"],settings["min_decisions"])!=(.4,.8,10):
         raise ValueError("Unexpected v1.3 threshold settings")
@@ -143,8 +149,11 @@ def references(raw,review,targets,exact):
         if r["eligibility"]=="provisional_structure":
             r["reason"]="no_same_CAS_structure_in_v07; provisional_only"
         for ep in EPS:
+            domestic=[q for q in same if q["source"]=="KOSHA" and q["endpoint"]==ep]
             x={**r,"endpoint":ep,"reference_label":"","reference_source":"",
-               "reference_status":"structure_hold","metric_representative":0}
+               "reference_status":"structure_hold","metric_representative":0,
+               "domestic_status":";".join(sorted({q.get("source_status","") for q in domestic})),
+               "domestic_label":";".join(sorted({q["label_candidate"] for q in domestic}))}
             if r["eligibility"]!="hold":
                 direct=byep[r["CAS"],ep]
                 labels={q["label_candidate"] for q in direct}&{P,N}
@@ -183,6 +192,9 @@ def build(base,strict):
         if x["split"] not in SPLITS:raise ValueError("Unexpected cohort split")
         (purged if x["component"] in blocked else kept).append(x)
     assert_disjoint(kept,targets)
+    # Same representative rows as v1.3. Confirm any exact-group expansion has not created duplicate endpoint rows.
+    if len({(r["split"],r["endpoint"],r["component"]) for r in kept})!=len(kept):
+        raise ValueError("Merged duplicate cohort component; inspect rather than silently duplicate")
     # No new training labels, no resurrection of v1.3 purged records.
     counts=[]
     for split in SPLITS:
@@ -216,7 +228,7 @@ def audit(base,out,strict):
     files=["cohort.csv","purged_cohort.csv","panel_audit.csv","panel_references.csv","cohort_counts.csv"]
     failures=[r["endpoint"] for r in counts if r["split"]=="fit" and min(r["P"],r["N"],r["U"])<10]
     atomic_json(out/"audit_manifest.json",{"inputs":inputs,"params":params,"settings":settings,
-      "strict_scaffold":strict,"hashes":{f:sha(out/f) for f in files},"fit_class_failure":failures,
+      "strict_scaffold":strict,"versions":software_versions(),"hashes":{f:sha(out/f) for f in files},"fit_class_failure":failures,
       "panel_status":dict(Counter(r["eligibility"] for r in targets)),"created_utc":now(),
       "warning":"Historical panel; selection previously explored. Candidate references only; no independent external claim."})
     for r in counts:print(r)
@@ -233,6 +245,7 @@ def load_audit(base,out,strict):
     for f,h in m["hashes"].items():
         if sha(out/f)!=h:raise ValueError("Locked audit changed: "+f)
     if m["fit_class_failure"]:raise ValueError("Audit reported insufficient fit classes; do not silently relax")
+    if m["versions"]!=software_versions():raise ValueError("Software versions changed since audit")
     kept=read_csv(out/"cohort.csv");targets=read_csv(out/"panel_audit.csv");refs=read_csv(out/"panel_references.csv")
     assert_disjoint(kept,targets)
     for r in kept:r.update(learning_label=r["label"],label_candidate=r["label"])
@@ -250,7 +263,7 @@ def score_rows(bundle,rows,anchors,fp):
     if not np.isfinite(s).all() or not np.isfinite(sim).all():raise ValueError("Nonfinite scores")
     return s,sim
 
-def measure(regime,seed,ep,stage,tr,rows,s,sim,t,settings,bags,reference_only=False):
+def measure(regime,seed,ep,stage,tr,rows,s,sim,t,settings,bags):
     dec=[decision(float(v),float(a),t,settings["min_ad"]) for v,a in zip(s,sim)]
     preds=[]
     for r,v,a,(d,reason) in zip(rows,s,sim,dec):
@@ -287,6 +300,10 @@ def summarize(metrics):
         result.append(row)
     return result
 
+def software_versions():
+    import sklearn
+    return {"rdkit":rdBase.rdkitVersion,"numpy":np.__version__,"scikit-learn":sklearn.__version__,"joblib":joblib.__version__}
+
 def train(base,out,strict,threads):
     m,kept,refs,fp=load_audit(base,out,strict)
     modeldir=out/"models"
@@ -315,7 +332,7 @@ def train(base,out,strict,threads):
     atomic_json(out/"training_manifest.json",{"audit_sha256":sha(out/"audit_manifest.json"),
         "models":models,"params":m["params"],"settings":m["settings"],"created_utc":now(),
         "hashes":{f:sha(out/f) for f in ("validation_metrics.csv","validation_predictions.csv","validation_overall.csv")},
-        "primary":"PNU25","control":"PN","algorithm":METHOD,
+        "primary":"PNU25","control":"PN","algorithm":METHOD,"versions":software_versions(),
         "warning":"Fixed configurations from prior exploratory v1.3; no tuning or selection on industry data."})
 
 def triage(preds,refs,settings):
@@ -328,12 +345,14 @@ def triage(preds,refs,settings):
         if sorted(r["seed"] for r in rs)!=list(SEEDS):raise ValueError("Missing seed prediction")
         r=meta[cas,ep];votes=sum(q["decision"]=="P" for q in rs)
         status=r["reference_status"]
-        action=("reference_only" if status=="candidate_reference" else
+        action=("existing_overseas_positive_domestic_gap" if status=="candidate_reference" and r["reference_label"]==P and r["domestic_label"]=="U" else
+                "reference_only" if status=="candidate_reference" else
                 "resolve_reference_conflict" if status in ("label_conflict_hold","related_group_label_only_hold") else
                 "verify_structure_first" if r["eligibility"]=="provisional_structure" else
                 "priority_evidence_review" if votes>=2 else "additional_evidence_needed")
         result.append({"regime":regime,"CAS":cas,"endpoint":ep,"chemical":r["chemical"],"process":r["process"],
                        "reference_status":status,"structure_eligibility":r["eligibility"],
+                       "domestic_status":r["domestic_status"],"domestic_label":r["domestic_label"],
                        "mean_score":float(np.mean([q["score"] for q in rs])),
                        "score_sd":float(np.std([q["score"] for q in rs],ddof=1)),
                        "nearest_train_similarity":min(q["nearest_train_similarity"] for q in rs),
@@ -357,6 +376,7 @@ def evaluate(base,out,strict):
     if len(tm["models"])!=len(expected) or {(r["regime"],r["seed"],r["endpoint"]) for r in tm["models"]}!=expected:
         raise ValueError("Incomplete model manifest")
     if (out/"evaluation_manifest.json").exists():raise ValueError("Evaluation already recorded")
+    if tm.get("versions")!=software_versions():raise ValueError("Software versions changed")
     metrics=[];preds=[]
     for r in tm["models"]:
         regime,seed,ep=r["regime"],r["seed"],r["endpoint"]
@@ -375,7 +395,7 @@ def evaluate(base,out,strict):
     write_csv(out/"evaluation_predictions.csv",PRED,preds)
     write_csv(out/"evaluation_overall.csv",SUMMARY,summarize(metrics))
     fields=["regime","CAS","endpoint","chemical","process","reference_status","structure_eligibility","mean_score",
-            "score_sd","nearest_train_similarity","P_votes","action","within_endpoint_priority"]
+            "score_sd","nearest_train_similarity","P_votes","action","within_endpoint_priority","domestic_status","domestic_label"]
     write_csv(out/"semiconductor_triage.csv",fields,triage(preds,refs,m["settings"]))
     files=["evaluation_metrics.csv","evaluation_predictions.csv","evaluation_overall.csv","semiconductor_triage.csv"]
     atomic_json(out/"evaluation_manifest.json",{"training_sha256":sha(out/"training_manifest.json"),
