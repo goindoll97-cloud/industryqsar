@@ -119,6 +119,23 @@ def hazard_entries(active):
               "H_codes":";".join(codes),"entry_status":status})
     return result
 
+def original_sources():
+    # The v0.7 manifest identifies the original KOSHA/NITE inputs including
+    # CAS without eligible QSAR structures. These are all exclusion anchors.
+    cfg=jread(BASE/"qsar_dataset_v07"/"dataset_manifest.json")["config"]
+    kr=BASE/cfg["domestic_run"];jp=BASE/cfg["nite_run"]
+    files={"kr_inventory":kr/"inventory.csv","kr_labels":kr/"ghs_labels.csv",
+           "kr_structures":kr/"structure_candidates.csv","jp_labels":jp/"nite_evidence_labels.csv",
+           "jp_structures":jp/"structure_candidates.csv"}
+    anchors=[]
+    for k,f in files.items():
+        if not f.resolve().is_relative_to(BASE.resolve()) or sha(f)!=cfg["sources"][k]:
+            raise ValueError("Original source snapshot changed: "+k)
+        for r in read_csv(f):
+            if valid_cas(r.get("CAS","")):
+                anchors.append({"CAS":r["CAS"],"SMILES":r.get("SMILES","") if k.endswith("_structures") else ""})
+    return anchors
+
 def previous(old):
     m,kept,refs,fp=sh.load_audit(BASE,old,False)
     tm=jread(old/"training_manifest.json");em=jread(old/"evaluation_manifest.json")
@@ -127,13 +144,14 @@ def previous(old):
     verify(old,tm["hashes"]);verify(old,em["hashes"])
     raw,test,review,cohort,pool,params,settings,inputs=sh.checked_inputs(BASE)
     panel=read_csv(sh.PANEL)
-    return m,kept,refs,raw,test,pool,panel
+    return m,kept,refs,raw,test,pool,panel,original_sources()
 
-def known_index(raw,test,pool,panel,kept,refs):
+def known_index(raw,test,pool,panel,kept,refs,original):
     # All original CAS are blocked, not just final fit. Include discarded/hold ledger
     # entries and all 249 industry CAS. Exact structure/fingerprint grouping is transitive.
     u=Union();known=set();cache={}
-    for r in raw+test+pool+panel+kept+refs:
+    strict_count=len(raw)+len(test)+len(pool)+len(kept)
+    for i,r in enumerate(raw+test+pool+kept+panel+refs+original):
         cas=r["CAS"];node="CAS:"+cas;known.add(cas);u.find(node)
         s=r.get("SMILES","")
         if s:
@@ -144,7 +162,7 @@ def known_index(raw,test,pool,panel,kept,refs):
             if z:
                 for k in ("canonical_SMILES","connectivity","group","fp_sha256"):
                     u.join(node,k+":"+z[k])
-            elif r in raw or r in test or r in pool or r in kept:
+            elif i<strict_count:
                 raise ValueError("Unresolved original structure: "+cas)
         for k in ("connectivity","group"):
             if r.get(k):u.join(node,k+":"+r[k])
@@ -158,8 +176,8 @@ def known_index(raw,test,pool,panel,kept,refs):
 def prepare(excel,old,out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use fresh run; prepare never overwrites")
     if sha(excel)!=SOURCE_SHA:raise ValueError("Expected exact user-supplied ATP23 workbook")
-    m,kept,refs,raw,test,pool,panel=previous(old)
-    known={r["CAS"] for r in raw+test+pool+panel+kept+refs}
+    m,kept,refs,raw,test,pool,panel,original=previous(old)
+    known={r["CAS"] for r in raw+test+pool+panel+kept+refs+original}
     w=load_workbook(excel,read_only=True,data_only=True)
     try:
         latest=raw_table(w["ATP23"],3);history=raw_table(w["History"],1)
@@ -176,14 +194,16 @@ def prepare(excel,old,out):
     conflicts=[{**r,"echa_entry_status":";".join(sorted({q["entry_status"] for q in entries if (q["CAS"],q["endpoint"])==(r["CAS"],r["endpoint"])}))}
                for r in kept if r["label"]==N and (r["CAS"],r["endpoint"]) in epos]
     write_csv(out/"existing_N_conflicts.csv",sh.COHORT+["echa_entry_status"],conflicts)
-    files=("echa_entries.csv","future_entries.csv","collection_targets.csv","existing_N_conflicts.csv")
+    panel_conflicts=[r for r in refs if r["reference_label"]==N and (r["CAS"],r["endpoint"]) in epos]
+    write_csv(out/"panel_N_conflicts.csv",sh.REF,panel_conflicts)
+    files=("echa_entries.csv","future_entries.csv","collection_targets.csv","existing_N_conflicts.csv","panel_N_conflicts.csv")
     atomic_json(out/"prepare_manifest.json",{"source_sha256":sha(excel),"excel":str(excel.resolve()),
         "previous_run":old.name,"previous_audit_sha256":sha(old/"audit_manifest.json"),
         "previous_training_sha256":sha(old/"training_manifest.json"),"previous_evaluation_sha256":sha(old/"evaluation_manifest.json"),
         "script_sha256":sha(Path(__file__)),"cutoff":CUTOFF.isoformat(),"versions":sh.software_versions(),
         "counts":{"latest":len(latest),"history":len(history),"active":len(active),"future":len(future),
           "positive_CAS":len(positives),"new_CAS_before_entry_filter":len(positives-known),
-          "collection_targets":len(targets),"existing_N_conflicts":len(conflicts)},
+          "collection_targets":len(targets),"existing_N_conflicts":len(conflicts),"panel_N_conflicts":len(panel_conflicts)},
         "entry_status":dict(Counter(r["entry_status"] for r in entries)),
         "hashes":{f:sha(out/f) for f in files},"created_utc":now()})
     print(jread(out/"prepare_manifest.json")["counts"],flush=True)
@@ -197,6 +217,7 @@ def prep_context(out):
     verify(out,p["hashes"]);old=BASE/p["previous_run"]
     for f,k in (("audit_manifest.json","previous_audit_sha256"),("training_manifest.json","previous_training_sha256"),("evaluation_manifest.json","previous_evaluation_sha256")):
         if sha(old/f)!=p[k]:raise ValueError("Previous run changed")
+    original_sources()
     return p,old
 
 def pug(path):
@@ -266,8 +287,8 @@ def audit(out):
         raise ValueError("Collection linkage mismatch")
     for c,h in cm["cache_hashes"].items():
         if sha(out/"pubchem_cache"/(c+".json"))!=h:raise ValueError("Cache changed")
-    m,kept,refs,raw,test,pool,panel=previous(old)
-    u,known=known_index(raw,test,pool,panel,kept,refs)
+    m,kept,refs,raw,test,pool,panel,original=previous(old)
+    u,known=known_index(raw,test,pool,panel,kept,refs,original)
     entries=defaultdict(list)
     for r in read_csv(out/"echa_entries.csv"):
         if r["entry_status"]=="provisional_entry":entries[r["CAS"]].append(r)
@@ -454,9 +475,15 @@ def smoke(excel):
         print("Workbook smoke OK",Counter(r["endpoint"] for r in entries))
     print("Smoke OK; no PubChem queries or training.")
 
+def probe():
+    r=resolve_cas("64-19-7")
+    if r["status"]!="resolved_candidate" or int(r["CID"])!=176:
+        raise ValueError("PubChem probe failed: "+str(r))
+    print("PubChem probe OK: CAS 64-19-7, CID 176, exact synonym, SMILES/InChIKey")
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("command",choices=("smoke","prepare","collect","audit","train","evaluate"))
+    ap.add_argument("command",choices=("smoke","probe","prepare","collect","audit","train","evaluate"))
     ap.add_argument("--excel",type=Path,default=DEFAULT_EXCEL)
     ap.add_argument("--run",default="semiconductor_echa_v17")
     ap.add_argument("--previous-run",default="semiconductor_holdout_v15")
@@ -468,6 +495,7 @@ def main():
     if a.threads<1:ap.error("Positive threads required")
     out=BASE/a.run
     if a.command=="smoke":smoke(a.excel)
+    elif a.command=="probe":probe()
     elif a.command=="prepare":prepare(a.excel,BASE/a.previous_run,out)
     elif a.command=="collect":collect(out)
     elif a.command=="audit":audit(out)
