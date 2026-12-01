@@ -26,7 +26,8 @@ METHOD = "morgan_svm"
 REGIMES = {"PN":("PN",0.), "PNU25":("PNU",.25)}
 SEEDS = (42,43,44)
 SPLITS = ("fit","validation","general_evaluation")
-COHORT = ["CAS","SMILES","endpoint","label","split","component","scaffold","origin_source"]
+COHORT = ["CAS","SMILES","endpoint","label","split","component","scaffold","origin_source","original_component","original_representation_group"]
+PURGED = COHORT+["exclusion_reason","representative_CAS","merged_group_size"]
 TARGET = ["target_id","CAS","chemical","SMILES","structure_status","process","process_source_ids",
           "process_evidence_level","structure_source","component","scaffold","eligibility","reason"]
 REF = TARGET+["endpoint","reference_label","reference_source","reference_status","metric_representative","domestic_status","domestic_label"]
@@ -180,6 +181,38 @@ def references(raw,review,targets,exact):
         sorted(rs,key=lambda r:(r["CAS"],r["target_id"]))[0]["metric_representative"]=1
     return refs
 
+def deduplicate_cohort(rows):
+    """Resolve same-split, same-endpoint duplicates after expanding exact components.
+    P/N conflict: hold all. One known label: prefer known over U. Otherwise retain U.
+    Deterministic representative, no score-based selection and no new label assignment.
+    Cross-split leakage must be checked BEFORE calling this helper.
+    """
+    by=defaultdict(list)
+    for r in rows:by[r["split"],r["endpoint"],r["component"]].append(r)
+    kept=[];removed=[]
+    for key,rs in sorted(by.items()):
+        if len(rs)==1:
+            kept.append(rs[0]);continue
+        labels={r["label"] for r in rs}&{P,N}
+        if len(labels)>1:
+            removed.extend({**r,"exclusion_reason":"merged_PN_conflict_hold","representative_CAS":"",
+                            "merged_group_size":len(rs)} for r in rs)
+            continue
+        target=next(iter(labels)) if labels else "U"
+        representative=min((r for r in rs if r["label"]==target),
+                           key=lambda r:(r["CAS"],r["SMILES"],r.get("origin_source",""),
+                                         r.get("original_representation_group",""),r.get("original_component","")))
+        kept.append(representative)
+        for r in rs:
+            if r is representative:continue
+            removed.append({**r,"exclusion_reason":"merged_U_superseded" if r["label"]=="U" and target!= "U"
+                            else "merged_same_label_duplicate",
+                            "representative_CAS":representative["CAS"],"merged_group_size":len(rs)})
+    if len(kept)+len(removed)!=len(rows):raise ValueError("Cohort reconciliation failed")
+    if len({(r["split"],r["endpoint"],r["component"]) for r in kept})!=len(kept):
+        raise ValueError("Residual duplicate cohort component")
+    return kept,removed
+
 def build(base,strict):
     raw,test,review,cohort,pool,params,settings,inputs=checked_inputs(base)
     panel=read_csv(PANEL)
@@ -191,14 +224,20 @@ def build(base,strict):
     for r in cohort:
         if r["source"]!="C_combined":continue
         if r["label"] not in (P,N,"U"):raise ValueError("Unexpected cohort label")
-        x={**r,"component":exact[r["CAS"]],
+        x={**r,"original_component":r["component"],"original_representation_group":r["representation_group"],
+           "component":exact[r["CAS"]],
            "split":"general_evaluation" if r["split"]=="evaluation" else r["split"]}
         if x["split"] not in SPLITS:raise ValueError("Unexpected cohort split")
-        (purged if x["component"] in blocked else kept).append(x)
+        if x["component"] in blocked:
+            purged.append({**x,"exclusion_reason":"semiconductor_or_linked_group","representative_CAS":"","merged_group_size":""})
+        else:kept.append(x)
+    # Do not let deduplication hide any cross-partition leakage.
     assert_disjoint(kept,targets)
-    # Same representative rows as v1.3. Confirm any exact-group expansion has not created duplicate endpoint rows.
-    if len({(r["split"],r["endpoint"],r["component"]) for r in kept})!=len(kept):
-        raise ValueError("Merged duplicate cohort component; inspect rather than silently duplicate")
+    kept,duplicates=deduplicate_cohort(kept)
+    purged.extend(duplicates)
+    assert_disjoint(kept,targets)
+    if len(kept)+len(purged)!=sum(r["source"]=="C_combined" for r in cohort):
+        raise ValueError("Full v1.3 cohort reconciliation failed")
     # No new training labels, no resurrection of v1.3 purged records.
     counts=[]
     for split in SPLITS:
@@ -225,7 +264,7 @@ def audit(base,out,strict):
     if out.exists() and any(out.iterdir()):raise ValueError("Use a new --run; audit never overwrites")
     kept,purged,targets,refs,counts,params,settings,inputs=build(base,strict)
     out.mkdir(parents=True,exist_ok=True)
-    for f,fields,rs in (("cohort.csv",COHORT,kept),("purged_cohort.csv",COHORT,purged),
+    for f,fields,rs in (("cohort.csv",COHORT,kept),("purged_cohort.csv",PURGED,purged),
                        ("panel_audit.csv",TARGET,targets),("panel_references.csv",REF,refs),
                        ("cohort_counts.csv",["split","endpoint","P","N","U","excluded"],counts)):
         write_csv(out/f,fields,rs)
@@ -233,10 +272,13 @@ def audit(base,out,strict):
     failures=[r["endpoint"] for r in counts if r["split"]=="fit" and min(r["P"],r["N"],r["U"])<10]
     atomic_json(out/"audit_manifest.json",{"inputs":inputs,"params":params,"settings":settings,
       "strict_scaffold":strict,"versions":software_versions(),"hashes":{f:sha(out/f) for f in files},"fit_class_failure":failures,
-      "panel_status":dict(Counter(r["eligibility"] for r in targets)),"created_utc":now(),
+      "panel_status":dict(Counter(r["eligibility"] for r in targets)),
+      "exclusion_counts":dict(Counter(r["exclusion_reason"] for r in purged)),
+      "retained_rows":len(kept),"excluded_rows":len(purged),"created_utc":now(),
       "warning":"Historical panel; selection previously explored. Candidate references only; no independent external claim."})
     for r in counts:print(r)
     print("Panel eligibility",dict(Counter(r["eligibility"] for r in targets)))
+    print("Exclusion reasons",dict(Counter(r["exclusion_reason"] for r in purged)))
     if failures:print("TRAIN BLOCKED: insufficient fit class:",failures)
 
 def load_audit(base,out,strict):
@@ -252,6 +294,8 @@ def load_audit(base,out,strict):
     if m["versions"]!=software_versions():raise ValueError("Software versions changed since audit")
     kept=read_csv(out/"cohort.csv");targets=read_csv(out/"panel_audit.csv");refs=read_csv(out/"panel_references.csv")
     assert_disjoint(kept,targets)
+    if len({(r["split"],r["endpoint"],r["component"]) for r in kept})!=len(kept):
+        raise ValueError("Residual duplicate cohort component in locked audit")
     for r in kept:r.update(learning_label=r["label"],label_candidate=r["label"])
     for r in refs:r["metric_representative"]=int(r["metric_representative"])
     fp={s:fp_for(s) for s in sorted({r["SMILES"] for r in kept}|{r["SMILES"] for r in refs if r["eligibility"]!="hold"})}
@@ -411,6 +455,24 @@ def smoke():
     assert Version("2025.9.5")==Version("2025.09.5")
     assert Version("2025.9.4")!=Version("2025.09.5")
     assert Version("2025.9.5rc1")!=Version("2025.09.5")
+    # Test merged same-label, P/U, N/U, U/U, and conflicting P/N groups.
+    synthetic=[]
+    for i,labels in enumerate(((P,P),(P,"U"),(N,"U"),("U","U"),(P,N,"U"))):
+        for j,lab in enumerate(labels):
+            synthetic.append({"split":"fit","endpoint":EPS[0],"component":str(i),
+                              "CAS":str(j),"SMILES":"CC","label":lab})
+    selected,removed=deduplicate_cohort(synthetic)
+    assert [r["label"] for r in selected]==[P,P,N,"U"]
+    assert Counter(r["exclusion_reason"] for r in removed)=={"merged_same_label_duplicate":2,"merged_U_superseded":2,"merged_PN_conflict_hold":3}
+    assert deduplicate_cohort(list(reversed(synthetic)))[0]==selected
+    # Same component in different endpoints must not be merged.
+    extra={**synthetic[0],"endpoint":EPS[1]}
+    assert len(deduplicate_cohort(synthetic+[extra])[0])==5
+    # Cross-split overlap remains a hard failure, even if labels match.
+    try:
+        assert_disjoint([synthetic[0],{**synthetic[0],"split":"validation"}],[])
+    except ValueError:pass
+    else:raise AssertionError("Cross-split overlap not rejected")
     # Synthetic CAS/structure alias and transitive scaffold checks; no real labels.
     def r(c,s):
         z=structure(s)
@@ -431,7 +493,7 @@ def smoke():
         assert np.isfinite(score_bundle(bundle,rs,fp,{})).all()
     assert summarize([{"regime":"PN","stage":"semiconductor","seed":s,"endpoint":e,"reference_status":"single_class"}
                       for s in SEEDS for e in EPS])[0]["macro_ROC_AUC"]==""
-    print("Smoke OK: structural isolation, strict scaffold, PN/PNU fit, undefined macro handling.")
+    print("Smoke OK: structural isolation, strict scaffold, merged component reconciliation, PN/PNU fit, undefined macro handling.")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
