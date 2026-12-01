@@ -42,3 +42,6 @@ python research/kosha_msds/semiconductor_holdout.py train --strict-scaffold --ru
 python research/kosha_msds/semiconductor_holdout.py evaluate --strict-scaffold --run semiconductor_holdout_v15_strict
 ```
 기본 audit의 class 실패, reference 부족 또는 구조 불일치가 심하면 먼저 자료 보완. 실험 결과에 따라 독립 근거 확인, 대체 후보 확인, 비유기/혼합물 별도 평가, Harada 비교 및 동일 bag/weight 통제 U 실험을 계획한다. 실제 산업 활용/건강 개선은 입증 전 주장하지 않음.
+
+## v1.5 audit 정정 (2026-12-01)
+실제 사용자 smoke 통과 후 audit에서 RDKit 2025.9.5/2025.09.5 표기 차이와, 확장된 exact component에서 동일 split/endpoint에 복수 v1.3 대표행이 존재하는 문제가 순차적으로 확인됨. 버전 표기는 packaging.version.Version으로 정규화(실제 다른 버전 차단 유지). 동일 split/endpoint/component의 P/N 동일 라벨은 결정론적 CAS/SMILES 순 대표 1개, P 또는 N과 U 혼재 시 기존 P/N 대표 유지(U 라벨 변경 없음), U끼리는 대표 1개, P/N 충돌은 그룹 해당 endpoint 전체 hold. 반도체 연결 제외 및 split 간 component overlap 검사는 중복 정리 전후에 그대로 강제. 새 라벨 도입, v1.3 제외 행 복원 금지. purged_cohort.csv에 exclusion_reason, representative_CAS, merged_group_size, 원래 component/representation_group 보존. audit manifest에 제외사유별 수와 전후 행수 기록; cohort 전체 행 수 보존 검사. synthetic smoke에 5개 중복 유형 및 cross-split hard failure 검사 추가. 사용자 재실행 전이며 실제 중복 건수 및 참조 표본수 미확인. 새 코드 pull 후 smoke/audit 실행. 실패 시 로그 공유; TRAIN BLOCKED면 중단.
