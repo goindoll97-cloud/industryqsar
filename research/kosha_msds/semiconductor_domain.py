@@ -420,7 +420,29 @@ def smoke():
     r={"CAS":"1","SMILES":"CC","component":"c","eligibility":"ledger_structure_match"}
     r2={**r,"reference_label":P};r3={**r,"reference_label":N}
     assert target_profile([dict(r2,CAS=str(i),component=str(i)) for i in range(5)])==target_profile([dict(r3,CAS=str(i),component=str(i)) for i in range(5)])
-    print("SMOKE OK: tie ranks, class mass, subset size, target-label invariance")
+    # Exercise the real training and scoring interfaces on synthetic molecules.
+    from screening_model import fp_for
+    smiles=["CC","CCC","CCCC","CCCCC","CCO","CCCO","CCCCO","CCN","CCCN","CCCCN"]
+    f={s:fp_for(s) for s in smiles}
+    tr=[{"SMILES":s,"learning_label":P if i<5 else N,"label":P if i<5 else N} for i,s in enumerate(smiles)]
+    params={"C":1.,"kernel":"rbf","gamma":"scale","class_weight":"balanced"}
+    global_b=fit(CONTROL,42,tr,np.ones(len(tr)),f,params,1)
+    weighted_b=fit(PRIMARY,42,tr,np.ones(len(tr)),f,params,1)
+    sg,ag=sh.score_rows(global_b,tr,tr,f)
+    sw,aw=sh.score_rows(weighted_b,tr,tr,f)
+    assert np.allclose(sg,sw,atol=1e-10) and np.allclose(ag,aw)
+    # Paired bootstrap: identical A/C scores imply exactly zero delta.
+    synth=[]
+    for method in (CONTROL,PRIMARY):
+        for seed in SEEDS:
+            for ep in EPS:
+                for i in range(4):
+                    synth.append({"method":method,"seed":seed,"endpoint":ep,"stage":"semiconductor",
+                        "CAS":str(i),"component":str(i),"reference_label":P if i>=2 else N,
+                        "metric_representative":1,"score":float(i)})
+    check=paired_bootstrap(synth,set(),"semiconductor")
+    assert check["macro_delta"]==0 and check["ci95"]==[0.,0.]
+    print("SMOKE OK: ranks, class mass, target-label invariance, SVM parity, paired bootstrap")
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
