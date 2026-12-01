@@ -539,6 +539,15 @@ def evaluate(out):
 def smoke(excel):
     assert valid_cas("64-19-7") and not valid_cas("64-19-8")
     assert set(PATTERNS)==set(EPS)
+    # Regression test: frozen keys must work even if tautomer recomputation fails.
+    from unittest.mock import patch
+    frozen={"CAS":"64-19-7","SMILES":"CC(=O)O","connectivity":"CC(=O)O","group":"CC(=O)O"}
+    with patch(__name__+".structure",side_effect=ValueError("simulated tautomer limit")):
+        u,known,warnings=known_index([frozen],[],[],[],[],[],[])
+    assert known=={"64-19-7"} and not warnings
+    assert u.find("CAS:64-19-7")==u.find("group:CC(=O)O")
+    assert u.find("CAS:64-19-7")==u.find("fp_sha256:"+sh.fp_hash(fp_for("CC(=O)O")))
+    print("Frozen structure-key regression smoke OK")
     if excel.exists():
         assert sha(excel)==SOURCE_SHA
         w=load_workbook(excel,read_only=True,data_only=True)
