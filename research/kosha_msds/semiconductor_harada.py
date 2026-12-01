@@ -121,10 +121,15 @@ def token_audit(items,tok,limit):
     # Canonical collisions drop BOTH components from every model, no label use.
     for groups in canonical.values():
         if len(groups)>1:bad.update(groups)
+    seen_by_smiles=defaultdict(set)
     for r in audit:
         if r["component"] in bad:r.update(usable=0,reason="canonical_component_hold")
         elif r["usable"] and not r["is_canonical"] and len(all_tokens[r["token_sha256"]])>1:
             r.update(usable=0,reason="random_view_token_collision")
+        if r["usable"]:
+            if r["token_sha256"] in seen_by_smiles[r["SMILES"]]:
+                r.update(usable=0,reason="duplicate_token_view")
+            else:seen_by_smiles[r["SMILES"]].add(r["token_sha256"])
     return audit,bad
 
 def batches(tok,texts,device,limit):
@@ -224,7 +229,7 @@ def audit(base,old,out,device):
        "config":CONFIG,"encoder":meta,"versions":versions(),"params":params,"settings":m["settings"],
        "before_rows":len(rows),"after_rows":len(kept),"before_panel_rows":sum(r["eligibility"]!="hold" for r in refs),
        "after_panel_rows":len(target),"excluded_components":len(bad),"blocked":fails,"created_utc":now(),
-       "warning":"Common cohort may shrink; re-fit both SVM baselines; no label-driven filtering."})
+       "device":device,"warning":"Common cohort may shrink; re-fit both SVM baselines; no label-driven filtering."})
     for r in counts:print(r)
     print("Audit complete; excluded components",len(bad),"usable views",sum(r["usable"] for r in va))
     if fails:print("TRAIN BLOCKED",fails)
@@ -384,6 +389,7 @@ def read_job(out,key):
 
 def train(out,device,threads):
     m,rows,refs,fp,x,views,tok=load(out)
+    if m["device"]!=device:raise ValueError("Use the audit device for training")
     if (out/"training_manifest.json").exists():raise ValueError("Training already complete")
     (out/"jobs").mkdir(exist_ok=True)
     records=[];metrics=[];preds=[];history=[]
@@ -500,13 +506,29 @@ def smoke():
         def __call__(self,s,**kw):return {"input_ids":[0,7,2],"special_tokens_mask":[1,0,1]}
     a,b=token_audit({"CCO":("g1","fit"),"CCN":("g2","semiconductor")},Fake(),256)
     assert b=={"g1","g2"} and not any(r["usable"] for r in a)
-    assert len(jobs())==48
-    print("Smoke OK: identity preservation, canonical collision block, molecule-level weights, 48 jobs.")
+    assert len(jobs())==96 and sum(j[0].startswith("ft_") for j in jobs())==48
+    print("Smoke OK: identity preservation, canonical collision block, molecule-level weights, 96 jobs (48 neural).")
     print("No pretrained checkpoint downloaded or GPU training performed by smoke.")
+
+def probe(device):
+    tok,meta=encoder_info();seed_all(42)
+    net=Net(meta).to(device).train()
+    _,enc=next(batches(tok,["CCO","CC(=O)O","CCN","c1ccccc1"],device,meta["limit"]))
+    y=torch.tensor([1.,0.,1.,0.],device=device)
+    opt=torch.optim.AdamW(net.parameters(),lr=CONFIG["lr"],weight_decay=CONFIG["weight_decay"])
+    before=net.head[-1].weight.detach().clone()
+    loss=nn.functional.binary_cross_entropy_with_logits(net(**enc),y)
+    loss.backward()
+    if not any(p.grad is not None and torch.isfinite(p.grad).all() and p.grad.abs().sum()>0 for p in net.encoder.parameters()):
+        raise ValueError("No finite encoder gradient")
+    nn.utils.clip_grad_norm_(net.parameters(),CONFIG["gradient_clip"],error_if_nonfinite=True)
+    opt.step()
+    if torch.equal(before,net.head[-1].weight):raise ValueError("Classifier not updated")
+    print("Pretrained encoder forward/backward probe OK",device,meta,"loss",float(loss.detach()))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command",choices=["smoke","audit","train","evaluate"])
+    p.add_argument("command",choices=["smoke","probe","audit","train","evaluate"])
     p.add_argument("--run",default="semiconductor_harada_v16")
     p.add_argument("--previous-run",default="semiconductor_holdout_v15")
     p.add_argument("--device",choices=["cpu","cuda"],default="cuda")
@@ -518,6 +540,7 @@ def main():
     if a.threads<1:p.error("Positive threads required")
     if a.device=="cuda" and not torch.cuda.is_available():p.error("CUDA unavailable; use existing working GPU environment")
     torch.set_num_threads(a.threads)
+    if a.command=="probe":probe(a.device);return
     base=ROOT/"outputs/kosha_msds";out=base/a.run
     if a.command=="audit":audit(base,base/a.previous_run,out,a.device)
     elif a.command=="train":train(out,a.device,a.threads)
