@@ -46,3 +46,14 @@ python research/kosha_msds/semiconductor_echa.py evaluate
 Compress-Archive -Path "outputs/kosha_msds/semiconductor_echa_v17/prepare_manifest.json","outputs/kosha_msds/semiconductor_echa_v17/collection_manifest.json","outputs/kosha_msds/semiconductor_echa_v17/audit_manifest.json","outputs/kosha_msds/semiconductor_echa_v17/cohort_counts.csv","outputs/kosha_msds/semiconductor_echa_v17/validation_*.csv","outputs/kosha_msds/semiconductor_echa_v17/selection.json","outputs/kosha_msds/semiconductor_echa_v17/training_manifest.json","outputs/kosha_msds/semiconductor_echa_v17/evaluation_*.csv","outputs/kosha_msds/semiconductor_echa_v17/evaluation_manifest.json","outputs/kosha_msds/semiconductor_echa_v17/selected_semiconductor_triage.csv" -DestinationPath "semiconductor_echa_v17.zip" -Force
 ```
 모델/원본/캐시/개별 EU 분류표는 로컬 보관. 필요하면 로컬에서 개별 감사 검토를 진행. 이번 구축 시 원본 workbook의 날짜/분류 필터를 별도로 검사했지만 저장소 코드 전체를 실제 사용자 환경에서 실행하지는 못함. API probe 및 smoke에서 검증할 것. 연구 결과/성능 향상 아직 미확정.
+
+## 2026-12-01 audit hotfix 및 기존 수집 캐시 복구
+사용자 F:\semiconducterqsar에서 audit가 CAS 134-47-4의 기존 구조 재계산 단계에서 실패. 원래 예외를 숨겼으므로 구체적 RDKit 실패 원인은 미확인. hash-verified v0.7 ledger의 connectivity/tautomer group을 우선 재사용하고 canonical/fingerprint는 검사한다. 엄격 cohort의 필수 구조 키가 누락되면 계속 중단. 기존 scope 외 구조의 tautomer 실패 시 가능한 CAS/canonical/connectivity/fingerprint 키를 유지하고 original_anchor_warnings.csv로 기록. 신규 EU 후보는 기존 전체 구조 검증 규칙 유지. 원래 run을 보존하고 검증된 기존 prepare/collection/cache 해시를 확인하여 새 run에 복제한다. 기존 환경을 바꾸지 않는다.
+```powershell
+cd F:\semiconducterqsar
+git pull --ff-only
+python -m py_compile research/kosha_msds/semiconductor_echa.py
+python research/kosha_msds/semiconductor_echa.py reuse --run semiconductor_echa_v17_fix
+python research/kosha_msds/semiconductor_echa.py audit --run semiconductor_echa_v17_fix
+```
+reuse는 기존 semiconductor_echa_v17의 정확한 이전 코드 blob(09d89c0ec5ea22daade254d006710d0d416193f5)과 모든 캐시/입력 해시를 검사한다. 수집 API 재호출 없음. 이후 train/evaluate도 반드시 같은 --run semiconductor_echa_v17_fix 사용. ZIP 명령 경로 역시 v17_fix로 변경. 신규 코드의 실제 사용자 환경 실행 아직 미확인. RequestsDependencyWarning은 해당 ValueError 직접 원인이 아니므로 환경 변경 불필요.
