@@ -147,23 +147,57 @@ def previous(old):
     return m,kept,refs,raw,test,pool,panel,original_sources()
 
 def known_index(raw,test,pool,panel,kept,refs,original):
-    # All original CAS are blocked, not just final fit. Include discarded/hold ledger
-    # entries and all 249 industry CAS. Exact structure/fingerprint grouping is transitive.
-    u=Union();known=set();cache={}
+    """Use the hash-verified v0.7 standardization ledger, as in v1.5.
+    Recomputing its tautomer enumeration is unnecessary and can hit RDKit limits.
+    Exact molecular keys remain mandatory for previously retained QSAR records.
+    """
+    u=Union();known=set();cache={};trusted=defaultdict(set);warnings=[]
+    for r in raw+test:
+        if not all(r.get(k) for k in ("SMILES","connectivity","group")):
+            raise ValueError("Missing frozen ledger keys: "+r["CAS"])
+        trusted[r["SMILES"]].add((r["connectivity"],r["group"]))
     strict_count=len(raw)+len(test)+len(pool)+len(kept)
     for i,r in enumerate(raw+test+pool+kept+panel+refs+original):
         cas=r["CAS"];node="CAS:"+cas;known.add(cas);u.find(node)
         s=r.get("SMILES","")
         if s:
             if s not in cache:
-                try:cache[s]=structure(s)
-                except Exception:cache[s]=None
-            z=cache[s]
+                try:
+                    mol=Chem.MolFromSmiles(s)
+                    if mol is None:raise ValueError("invalid SMILES")
+                    canonical=Chem.MolToSmiles(mol,isomericSmiles=True)
+                    z={"canonical_SMILES":canonical,"connectivity":Chem.MolToSmiles(mol,isomericSmiles=False),
+                       "fp_sha256":sh.fp_hash(fp_for(canonical))}
+                    groups=trusted.get(s,set())|trusted.get(canonical,set())
+                    if groups:
+                        for conn,g in groups:
+                            if conn!=z["connectivity"]:
+                                raise ValueError("Frozen connectivity mismatch")
+                        z["groups"]=sorted({g for _,g in groups})
+                        cache[s]=(z,"frozen_ledger")
+                    else:
+                        try:
+                            full=structure(s);z["groups"]=[full["group"]]
+                            cache[s]=(z,"recomputed")
+                        except Exception as e:
+                            cache[s]=(z,"tautomer_hold:"+str(e))
+                except Exception as e:cache[s]=(None,str(e))
+            z,status=cache[s]
             if z:
-                for k in ("canonical_SMILES","connectivity","group","fp_sha256"):
+                for k in ("canonical_SMILES","connectivity","fp_sha256"):
                     u.join(node,k+":"+z[k])
+                for g in z.get("groups",[]):u.join(node,"group:"+g)
+                if not z.get("groups"):
+                    if i<strict_count:
+                        raise ValueError("Missing frozen tautomer group for retained original: "+cas+" "+status)
+                    warnings.append({"CAS":cas,"SMILES":s,"reason":status,
+                                     "blocked_keys":"CAS;canonical_SMILES;connectivity;fp_sha256"})
             elif i<strict_count:
-                raise ValueError("Unresolved original structure: "+cas)
+                raise ValueError("Unresolved original structure: "+cas+" "+status)
+            else:
+                warnings.append({"CAS":cas,"SMILES":s,"reason":status,"blocked_keys":"CAS"})
+        elif i<strict_count:
+            raise ValueError("Missing original SMILES: "+cas)
         for k in ("connectivity","group"):
             if r.get(k):u.join(node,k+":"+r[k])
     for r in pool:
@@ -171,7 +205,7 @@ def known_index(raw,test,pool,panel,kept,refs,original):
         u.join("CAS:"+r["CAS"],"v13_representation:"+r["representation_group"])
     for r in kept+refs:
         u.join("CAS:"+r["CAS"],"v15_component:"+r["component"])
-    return u,known
+    return u,known,warnings
 
 def prepare(excel,old,out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use fresh run; prepare never overwrites")
@@ -279,6 +313,48 @@ def collect(out):
       "counts":dict(Counter(r["status"] for r in records)),"created_utc":now()})
     print("COLLECTION COMPLETE",dict(Counter(r["status"] for r in records)))
 
+def reuse_collection(out,source):
+    """Create a new run from locked prior collection without network requests."""
+    import hashlib
+    import subprocess
+    import shutil
+    if out.resolve()==source.resolve():raise ValueError("Choose a distinct new --run")
+    p=jread(source/"prepare_manifest.json");cm=jread(source/"collection_manifest.json")
+    # Only accept the exact previous code blob, allowing Git Windows CRLF checkout.
+    blob=subprocess.check_output(["git","cat-file","blob","09d89c0ec5ea22daade254d006710d0d416193f5"],cwd=ROOT)
+    allowed={hashlib.sha256(blob).hexdigest(),
+             hashlib.sha256(blob.replace(b"\r\n",b"\n").replace(b"\n",b"\r\n")).hexdigest()}
+    if p["script_sha256"] not in allowed:raise ValueError("Not the supported pre-fix script snapshot")
+    if p["versions"]!=sh.software_versions():raise ValueError("Use unchanged original environment")
+    if p["source_sha256"]!=SOURCE_SHA or sha(Path(p["excel"]))!=SOURCE_SHA:
+        raise ValueError("Original workbook changed")
+    verify(source,p["hashes"])
+    if cm["prepare_sha256"]!=sha(source/"prepare_manifest.json") or cm["identity_sha256"]!=sha(source/"pubchem_identity.csv"):
+        raise ValueError("Original collection linkage mismatch")
+    caslist=[r["CAS"] for r in read_csv(source/"collection_targets.csv")]
+    if len(caslist)!=len(set(caslist)) or set(caslist)!=set(cm["cache_hashes"]):
+        raise ValueError("Original cache coverage mismatch")
+    for cas in caslist:
+        if not valid_cas(cas):raise ValueError("Invalid cached CAS")
+        f=source/"pubchem_cache"/(cas+".json")
+        if sha(f)!=cm["cache_hashes"][cas] or jread(f)["CAS"]!=cas:
+            raise ValueError("Original cache integrity mismatch: "+cas)
+    old=BASE/p["previous_run"]
+    for f,k in (("audit_manifest.json","previous_audit_sha256"),("training_manifest.json","previous_training_sha256"),("evaluation_manifest.json","previous_evaluation_sha256")):
+        if sha(old/f)!=p[k]:raise ValueError("Original v1.5 run changed")
+    prepare(Path(p["excel"]),old,out)
+    new=jread(out/"prepare_manifest.json")
+    if new["hashes"]!=p["hashes"]:raise ValueError("New preparation differs; do not reuse cache")
+    cache=out/"pubchem_cache";cache.mkdir()
+    for cas in caslist:shutil.copy2(source/"pubchem_cache"/(cas+".json"),cache/(cas+".json"))
+    collect(out) # every target is present; no network requests
+    if sha(out/"pubchem_identity.csv")!=cm["identity_sha256"]:raise ValueError("Reused identity table differs")
+    atomic_json(out/"reuse_manifest.json",{"source_run":source.name,"source_prepare_sha256":sha(source/"prepare_manifest.json"),
+        "source_collection_sha256":sha(source/"collection_manifest.json"),"reused_CAS":len(caslist),
+        "new_prepare_sha256":sha(out/"prepare_manifest.json"),"new_collection_sha256":sha(out/"collection_manifest.json"),
+        "created_utc":now()})
+    print("CACHE REUSE COMPLETE",len(caslist),"CAS; run audit next.")
+
 def audit(out):
     p,old=prep_context(out)
     if (out/"audit_manifest.json").exists():raise ValueError("Audit already locked")
@@ -288,7 +364,7 @@ def audit(out):
     for c,h in cm["cache_hashes"].items():
         if sha(out/"pubchem_cache"/(c+".json"))!=h:raise ValueError("Cache changed")
     m,kept,refs,raw,test,pool,panel,original=previous(old)
-    u,known=known_index(raw,test,pool,panel,kept,refs,original)
+    u,known,anchor_warnings=known_index(raw,test,pool,panel,kept,refs,original)
     entries=defaultdict(list)
     for r in read_csv(out/"echa_entries.csv"):
         if r["entry_status"]=="provisional_entry":entries[r["CAS"]].append(r)
@@ -349,13 +425,14 @@ def audit(out):
     write_csv(out/"structure_audit.csv",AUDIT,records)
     write_csv(out/"echa_added_fit.csv",ADDED,added)
     write_csv(out/"cohort_counts.csv",["dataset","endpoint","split","P","N","U"],counts)
-    files=("structure_audit.csv","echa_added_fit.csv","cohort_counts.csv")
+    write_csv(out/"original_anchor_warnings.csv",["CAS","SMILES","reason","blocked_keys"],anchor_warnings)
+    files=("structure_audit.csv","echa_added_fit.csv","cohort_counts.csv","original_anchor_warnings.csv")
     atomic_json(out/"audit_manifest.json",{"prepare_sha256":sha(out/"prepare_manifest.json"),
        "collection_sha256":sha(out/"collection_manifest.json"),"hashes":{f:sha(out/f) for f in files},
        "settings":m["settings"],"params":m["params"],"new_CAS":len({r["CAS"] for r in added}),
        "new_P":len(added),"added_by_endpoint":dict(Counter(r["endpoint"] for r in added)),
        "status_counts":dict(Counter(r["reason"] or "provisional_candidate" for r in records)),
-       "blocked":fails,"created_utc":now(),"warning":"Automated identity/classification candidates, not expert-reviewed regulatory ground truth. Existing conflicts unchanged."})
+       "original_anchor_warning_rows":len(anchor_warnings),"blocked":fails,"created_utc":now(),"warning":"Automated identity/classification candidates, not expert-reviewed regulatory ground truth. Existing conflicts unchanged."})
     print("AUDIT COMPLETE",jread(out/"audit_manifest.json"))
     if fails:print("TRAIN BLOCKED",fails)
 
@@ -483,10 +560,11 @@ def probe():
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("command",choices=("smoke","probe","prepare","collect","audit","train","evaluate"))
+    ap.add_argument("command",choices=("smoke","probe","prepare","collect","reuse","audit","train","evaluate"))
     ap.add_argument("--excel",type=Path,default=DEFAULT_EXCEL)
     ap.add_argument("--run",default="semiconductor_echa_v17")
     ap.add_argument("--previous-run",default="semiconductor_holdout_v15")
+    ap.add_argument("--reuse-from",default="semiconductor_echa_v17")
     ap.add_argument("--threads",type=int,default=2)
     ap.add_argument("--accept-candidates",action="store_true")
     a=ap.parse_args()
@@ -498,6 +576,9 @@ def main():
     elif a.command=="probe":probe()
     elif a.command=="prepare":prepare(a.excel,BASE/a.previous_run,out)
     elif a.command=="collect":collect(out)
+    elif a.command=="reuse":
+        if not re.fullmatch(r"semiconductor_echa_v17(?:_[A-Za-z0-9_-]+)?",a.reuse_from):ap.error("Use v17 source run")
+        reuse_collection(out,BASE/a.reuse_from)
     elif a.command=="audit":audit(out)
     elif a.command=="train":train(out,a.threads,a.accept_candidates)
     else:evaluate(out)
