@@ -60,9 +60,54 @@ def write(out,name,fields,rows):
 def code_hashes():
     return {n:sha(Path(__file__).with_name(n)) for n in SOURCES}
 
+def resolve_workbook(p,local=None):
+    """Allow moving the whole repository to another drive without editing manifests."""
+    recorded=Path(p["excel"])
+    local=eu.DEFAULT_EXCEL if local is None else Path(local)
+    if recorded.is_file():
+        excel=recorded
+    elif recorded.name==local.name and local.is_file():
+        excel=local
+        print("RELOCATED WORKBOOK:",recorded,"->",excel,flush=True)
+    else:
+        raise FileNotFoundError(f"Workbook missing: recorded={recorded}; current repository={local}")
+    if p["source_sha256"]!=eu.SOURCE_SHA or sha(excel)!=p["source_sha256"]:
+        raise ValueError("Original workbook checksum mismatch: "+str(excel))
+    return excel
+
+def portable_echa_load(source):
+    # Same integrity checks as v1.7 eu.load/prep_context. Do not edit the frozen
+    # v1.7 script or manifest: doing so would invalidate downstream hashes.
+    from screening_model import fp_for
+    p=jread(source/"prepare_manifest.json")
+    if p["script_sha256"]!=sha(Path(eu.__file__)) or p["versions"]!=sh.software_versions():
+        raise ValueError("Frozen v1.7 script/software changed")
+    resolve_workbook(p)
+    eu.verify(source,p["hashes"])
+    old=BASE/p["previous_run"]
+    for f,k in (("audit_manifest.json","previous_audit_sha256"),
+                ("training_manifest.json","previous_training_sha256"),
+                ("evaluation_manifest.json","previous_evaluation_sha256")):
+        if sha(old/f)!=p[k]:raise ValueError("Previous run changed: "+f)
+    eu.original_sources()
+    a=jread(source/"audit_manifest.json")
+    if a["prepare_sha256"]!=sha(source/"prepare_manifest.json") or a["collection_sha256"]!=sha(source/"collection_manifest.json"):
+        raise ValueError("Audit linkage changed")
+    eu.verify(source,a["hashes"])
+    cm=jread(source/"collection_manifest.json")
+    if cm["identity_sha256"]!=sha(source/"pubchem_identity.csv"):raise ValueError("Identity table changed")
+    if a["blocked"]:raise ValueError("TRAIN BLOCKED")
+    _,kept,refs,fp=sh.load_audit(BASE,old,False)
+    added=read_csv(source/"echa_added_fit.csv")
+    for r in added:
+        if r["label"]!=P or r["split"]!="fit":raise ValueError("Unexpected EU label/split")
+        r.update(learning_label=P,label_candidate=P)
+        if r["SMILES"] not in fp:fp[r["SMILES"]]=fp_for(r["SMILES"])
+    return a,kept,refs,fp,added
+
 def inputs(source):
     # Preserve the original v1.7 snapshot and selected PN configuration.
-    a,kept,refs,fp,added=eu.load(source)
+    a,kept,refs,fp,added=portable_echa_load(source)
     tm=jread(source/"training_manifest.json");em=jread(source/"evaluation_manifest.json")
     if tm["audit_sha256"]!=sha(source/"audit_manifest.json") or em["training_sha256"]!=sha(source/"training_manifest.json"):
         raise ValueError("v1.7 linkage mismatch")
@@ -412,6 +457,20 @@ def evaluate(out):
     print("EVALUATION COMPLETE",parity,boot,flush=True)
 
 def smoke():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp);local=root/"annex_vi_clp_table_atp23_en.xlsx"
+        local.write_bytes(b"synthetic original")
+        digest=sha(local)
+        p={"excel":str(root/"old_drive"/local.name),"source_sha256":digest}
+        with patch.object(eu,"SOURCE_SHA",digest):
+            assert resolve_workbook(p,local)==local
+            local.write_bytes(b"modified")
+            try:resolve_workbook(p,local)
+            except ValueError:pass
+            else:raise AssertionError("Changed workbook accepted")
+    print("SMOKE OK: relocated path and checksum rejection")
     assert np.allclose(midranks([0.,0.,1.,2.]),[.25,.25,.625,.875])
     rr=[{"label":lab,"CAS":str(i),"component":str(i)} for lab in (P,N) for i in range(20)]
     w,b=assign(rr,np.tile(np.linspace(0,1,20),2))
