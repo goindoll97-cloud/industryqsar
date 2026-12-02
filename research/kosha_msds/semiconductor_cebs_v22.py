@@ -164,6 +164,7 @@ def audit(nist,prior,cebs,out):
             print("SHEET COMPLETE",sheet,"rows",rowcounts[sheet],"matched cumulative",len(matched),flush=True)
         if not headers or not sum(rowcounts.values()):raise ValueError("Empty CEBS source")
         extra=sorted(set().union(*(set(x["columns"]) for x in headers))-set(REQUIRED))
+        if {"_source_sheet","_source_row"}&set(extra):raise ValueError("Reserved provenance column collision")
         write(tmp/"cebs_nist185_raw.csv",["_source_sheet","_source_row"]+list(REQUIRED)+extra,matched)
         groups=defaultdict(list);bycas=defaultdict(list);studies=defaultdict(list)
         for r in matched:
@@ -215,7 +216,7 @@ def audit(nist,prior,cebs,out):
            "nist_sha256":sha(nist),"prior_audit_zip_sha256":sha(prior),"nite_integrated_sha256":NITE_AUDIT_SHA,
            "script_sha256":sha(Path(__file__)),"headers":headers,"all_nonempty_rows":sum(rowcounts.values()),
            "row_counts_by_sheet":dict(rowcounts),"invalid_or_missing_CAS_rows":dict(invalid),
-           "all_valid_CAS":len(allcas),"nist_CAS":len(p),"matched_CAS":len(bycas),"matched_raw_rows":len(matched),
+           "all_valid_CAS":len(allcas),"nist_CAS":len(p),"matched_CAS":sum(bool(rs) for rs in bycas.values()),"matched_raw_rows":len(matched),
            "study_keys":len(studies),"descriptive_groups":len(groups),"approved_labels":0,
            "warnings":["Exact CAS association is not identity approval; mixtures, salts, metals, polymers and mismatched test articles need review.",
               "Study keys are provisional, not count of independent studies. Missing keys can merge studies.",
