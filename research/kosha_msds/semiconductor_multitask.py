@@ -442,11 +442,11 @@ def smoke():
     assert sum(map(len,b))==19 and set(np.concatenate(b))==set(range(7))
     from screening_model import fp_for
     fit=[];fp={}
-    for i,s in enumerate(["CC","CCC","CCCC"]):
+    for i,s in enumerate(["CC","CCC","CCO","CCN","CCCC"]):
         fp[s]=fp_for(s)
         for j,ep in enumerate(EPS):
             fit.append({"CAS":str(i),"SMILES":s,"component":str(i),"endpoint":ep,
-                        "split":"fit","label":P if i==0 else N if i==1 else "U"})
+                        "split":"fit","label":P if i<2 else N if i<4 else "U"})
     rr,x,y,records=make_pool(fit,[],[],fp);counts,_=pool_counts(records,rr)
     assert counts["all_four_U"]==1 and counts["explicit_U_records"]==4
     # Check real optimization and save/load path on a tiny batch.
