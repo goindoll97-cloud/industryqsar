@@ -243,16 +243,48 @@ def smoke():
     assert group_summary(key,rs)["mean"]==3
     rs[1]["Unique CEBS Subject Identifier"]="a"
     assert group_summary(key,rs)["mean"]==""
+    with tempfile.TemporaryDirectory() as td:
+        folder=Path(td)
+        xlsx=folder/"202602_Hematology_IAD.xlsx"
+        csv_path=folder/"202602_Hematology_IAD.csv"
+        xlsx.touch()
+        assert resolve_cebs_path(folder=folder)==xlsx
+        csv_path.touch()
+        assert resolve_cebs_path(folder=folder)==csv_path
+        assert resolve_cebs_path(xlsx,folder=folder)==xlsx
+        csv_path.unlink();xlsx.unlink()
+        alternate=folder/"202602_Hematology_IAD (1).csv"
+        alternate.touch()
+        assert resolve_cebs_path(folder=folder)==alternate
     print("CEBS v2.2 SMOKE OK (synthetic data only)")
+def resolve_cebs_path(explicit=None, folder=None):
+    """Prefer the downloaded CSV; preserve XLSX fallback and explicit paths."""
+    if explicit is not None:
+        p=Path(explicit)
+        if not p.is_file():raise FileNotFoundError(str(p))
+        return p
+    folder=Path(folder) if folder is not None else ROOT/"data/private/cebs"
+    for suffix in (".csv",".xlsx"):
+        p=folder/("202602_Hematology_IAD"+suffix)
+        if p.is_file():return p
+    candidates=sorted(p for p in folder.glob("202602_Hematology_IAD*")
+                      if p.is_file() and p.suffix.lower() in (".csv",".xlsx"))
+    if len(candidates)==1:return candidates[0]
+    if candidates:raise ValueError("Multiple CEBS files; specify --cebs: "+str(candidates))
+    raise FileNotFoundError("Expected 202602_Hematology_IAD.csv or .xlsx in "+str(folder))
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command",choices=["smoke","inspect","audit"])
     ap.add_argument("--nist",type=Path,default=ROOT/"NIST_2024_semiconductor_185_source_audit.csv")
     ap.add_argument("--prior-audit",type=Path,default=ROOT/"nist_blood_reference_v21_audit.zip")
-    ap.add_argument("--cebs",type=Path,default=ROOT/"data/private/cebs/202602_Hematology_IAD.xlsx")
+    ap.add_argument("--cebs",type=Path,default=None,help="Explicit CEBS CSV/XLSX path; default detects CSV first")
     ap.add_argument("--out",type=Path,default=OUT)
     x=ap.parse_args()
     if x.command=="smoke":smoke()
-    elif x.command=="inspect":inspect(x.cebs)
-    else:audit(x.nist,x.prior_audit,x.cebs,x.out)
+    else:
+        cebs=resolve_cebs_path(x.cebs)
+        print("CEBS INPUT",cebs,flush=True)
+        if x.command=="inspect":inspect(cebs)
+        else:audit(x.nist,x.prior_audit,cebs,x.out)
 if __name__=="__main__":main()
