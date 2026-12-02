@@ -250,35 +250,54 @@ def smoke():
         xlsx.touch()
         assert resolve_cebs_path(folder=folder)==xlsx
         csv_path.touch()
-        assert resolve_cebs_path(folder=folder)==csv_path
+        assert resolve_cebs_path(folder=folder)==xlsx
+        assert resolve_cebs_path(csv_path,folder=folder)==csv_path
         assert resolve_cebs_path(xlsx,folder=folder)==xlsx
         csv_path.unlink();xlsx.unlink()
-        alternate=folder/"202602_Hematology_IAD (1).csv"
+        alternate=folder/"202602_Hematology_IAD (1).xlsx"
         alternate.touch()
         assert resolve_cebs_path(folder=folder)==alternate
+        alternate.unlink()
+        renamed=folder/"Hematology_download.XLSX"
+        renamed.touch()
+        assert resolve_cebs_path(folder=folder)==renamed
+        csv_path.touch()
+        assert resolve_cebs_path(folder=folder)==renamed
+        another=folder/"other.xlsx"
+        another.touch()
+        try:resolve_cebs_path(folder=folder)
+        except ValueError:pass
+        else:raise AssertionError("Ambiguous XLSX selection must stop")
     print("CEBS v2.2 SMOKE OK (synthetic data only)")
 def resolve_cebs_path(explicit=None, folder=None):
-    """Prefer the downloaded CSV; preserve XLSX fallback and explicit paths."""
+    """Prefer XLSX in dedicated CEBS directory; CSV remains an explicit/fallback option."""
     if explicit is not None:
         p=Path(explicit)
         if not p.is_file():raise FileNotFoundError(str(p))
+        if p.suffix.lower() not in (".xlsx",".csv"):
+            raise ValueError("CEBS input must be .xlsx or .csv")
         return p
     folder=Path(folder) if folder is not None else ROOT/"data/private/cebs"
-    for suffix in (".csv",".xlsx"):
-        p=folder/("202602_Hematology_IAD"+suffix)
-        if p.is_file():return p
-    candidates=sorted(p for p in folder.glob("202602_Hematology_IAD*")
-                      if p.is_file() and p.suffix.lower() in (".csv",".xlsx"))
-    if len(candidates)==1:return candidates[0]
-    if candidates:raise ValueError("Multiple CEBS files; specify --cebs: "+str(candidates))
-    raise FileNotFoundError("Expected 202602_Hematology_IAD.csv or .xlsx in "+str(folder))
+    # Prefer official filename, then downloaded variants, then a unique XLSX.
+    # Never silently choose among multiple ambiguous files.
+    files=sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith("~$")) if folder.is_dir() else []
+    for suffix in (".xlsx",".csv"):
+        exact=[p for p in files if p.name.lower()=="202602_hematology_iad"+suffix]
+        if len(exact)==1:return exact[0]
+        if len(exact)>1:raise ValueError("Multiple exact CEBS files; specify --cebs: "+str(exact))
+        candidates=[p for p in files if p.suffix.lower()==suffix]
+        named=[p for p in candidates if p.stem.lower().startswith("202602_hematology_iad")]
+        choices=named or candidates
+        if len(choices)==1:return choices[0]
+        if len(choices)>1:raise ValueError("Multiple CEBS files; specify --cebs: "+str(choices))
+    raise FileNotFoundError("Expected CEBS Hematology .xlsx (or .csv) in "+str(folder))
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command",choices=["smoke","inspect","audit"])
     ap.add_argument("--nist",type=Path,default=ROOT/"NIST_2024_semiconductor_185_source_audit.csv")
     ap.add_argument("--prior-audit",type=Path,default=ROOT/"nist_blood_reference_v21_audit.zip")
-    ap.add_argument("--cebs",type=Path,default=None,help="Explicit CEBS CSV/XLSX path; default detects CSV first")
+    ap.add_argument("--cebs",type=Path,default=None,help="Explicit CEBS CSV/XLSX path; default detects XLSX first")
     ap.add_argument("--out",type=Path,default=OUT)
     x=ap.parse_args()
     if x.command=="smoke":smoke()
