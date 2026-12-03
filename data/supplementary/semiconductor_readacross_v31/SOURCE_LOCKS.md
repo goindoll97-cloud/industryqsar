@@ -1,6 +1,6 @@
 # Source inventory and exact checksums
 
-The four actual submitted complete-result ZIPs were opened and CRC tested. 48 submitted manifest-listed CSV/JSON files plus eight exact manifests matched SHA-256; five manifest-listed input files were not supplied. No missing records were imputed or reconstructed.
+The four actual submitted complete-result ZIPs were opened and CRC tested. The initial four result ZIPs contained 48 manifest-linked files plus eight manifests. The subsequent complete replay ZIP contains all 53 linked files plus eight manifests (61/61); all five previously missing files now match their expected SHA-256. No missing records were imputed or reconstructed.
 
 | Archive | SHA-256 |
 |---|---|
@@ -11,7 +11,7 @@ The four actual submitted complete-result ZIPs were opened and CRC tested. 48 su
 
 The actual 8 manifest hashes and full 61-file allowlist logic are in pack_replay.py. A combined partial result bundle was created locally from these exact ZIPs (56 files; SHA-256 b8c1f6808e76923fccfc55813f48d04f2765fb3e3f9aa59d1f9b72568e2e465f), not publicly deposited.
 
-## Missing required prepared input files
+## Previously missing prepared input files — now verified
 
 | Relative path under outputs/kosha_msds | Expected SHA-256 |
 |---|---|
@@ -34,3 +34,6 @@ Historical code raw SHA-256 (Windows CRLF):
 - semiconductor_robustness_v31.py 7dcb757b392431ac948a1eb75f9288be843edbc4d9b67b173c5a848ab463952e
 
 v30/v31 permit only exact LF/CRLF code equivalence for historical imports, not other changes. Prior results and manifests remain byte-for-byte locked. Original algorithms are retained on GitHub, not rewritten in this supplement.
+
+## Complete archive verified
+`semiconductor_v31_replay.zip` (907939 bytes), SHA-256 `aaa042a212442d75f09cbfb101ee77024978224da4914def8e5b26b6de94b496`. All 61 frozen files and CRC verified; one additional export environment record. Export environment Python 3.11.12, Windows AMD64, SciPy 1.15.2, RDKit package 2025.9.5, joblib 1.5.3, and other recorded versions above. Export environment is not proof of the original full transitive environment. See [REPLAY_VERIFICATION.json](REPLAY_VERIFICATION.json) for structural and cross-environment numerical checks. Public deposit pending [rights review](DATA_RIGHTS_REVIEW.md).
