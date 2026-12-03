@@ -13,11 +13,11 @@ from pathlib import Path
 os.environ.setdefault("TABPFN_DISABLE_TELEMETRY","1")
 
 import numpy as np
-from rdkit import Chem, DataStructs
+from rdkit import Chem, DataStructs, rdBase
 from rdkit.Chem import Descriptors, MACCSkeys, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from sklearn.metrics import roc_auc_score, average_precision_score
-from sklearn.model_selection import StratifiedGroupKFold, GroupKFold
+from sklearn.model_selection import GroupKFold
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
@@ -37,7 +37,7 @@ GEN=rdFingerprintGenerator.GetMorganGenerator(radius=2,fpSize=2048)
 DESC=("MolWt","MolLogP","TPSA","NumHDonors","NumHAcceptors","NumRotatableBonds",
       "HeavyAtomCount","NumHeteroatoms","FractionCSP3","NumAromaticRings","NumAliphaticRings",
       "RingCount","BertzCT","BalabanJ","Chi0v","Chi1v","Kappa1","Kappa2","LabuteASA","MolMR")
-RULES={"seeds":list(SEEDS),"fractions":list(FRACTIONS),"methods":list(METHODS),"outer":"3-fold stratified scaffold/component-group CV within frozen fit181; first split seed among seed+1000*i i=0..99 meeting class support; no performance-based split search",
+RULES={"seeds":list(SEEDS),"fractions":list(FRACTIONS),"methods":list(METHODS),"outer":"3-fold scaffold/component-group CV within frozen fit181; 512 deterministic seeded greedy candidates, choose minimum sum squared fold-size deviations +25*sum squared N-count deviations, subject to >=2 P/N per test and >=4 P/N per train; no score-based split selection; preserve all groups", "aggregation":"report equal-fold and P*N within-fold pair-weighted AUC and paired deltas; never pool raw scores across models fitted on different folds",
        "inner":"3-fold GroupKFold cross-fitting of auxiliary SVM scores; all held groups excluded from every auxiliary task",
        "fraction":"target labels only, nested class-stratified subset within each outer train; full eligible auxiliary pool fixed; no pseudo-labels",
        "base_features":"MACCS 167 + 20 descriptors; train-only median/constant filtering and scaling",
@@ -67,7 +67,7 @@ def verify(root,hashes):
         p=root/n
         if not p.is_file() or sha(p)!=h:raise ValueError("Missing or modified frozen file: "+str(p))
 def versions():
-    return {p:md.version(p) for p in ("tabpfn","torch","numpy","scikit-learn","rdkit")}
+    return {**{p:md.version(p) for p in ("tabpfn","torch","numpy","scikit-learn")}, "rdkit":str(rdBase.rdkitVersion)}
 def settings():
     v=versions()
     if v["tabpfn"]!=PKG:raise ValueError("Use tabpfn=="+PKG+" in separate environment")
@@ -209,25 +209,56 @@ def subset(train,fraction,seed):
         n=len(k) if fraction==100 else min(len(k),max(2,int(round(len(k)*fraction/100))))
         idx.extend(k[:n])
     return [train[i] for i in sorted(idx)]
+def balanced_folds(y,g,seed):
+    # Partition whole transitive groups. Search ONLY membership counts and labels.
+    # A large group is indivisible. The target size is not a hard requirement.
+    keys=sorted(set(g)); members={k:np.flatnonzero(g==k) for k in keys}
+    records=[(k,len(members[k]),int(sum(y[members[k]]==0))) for k in keys]
+    if len(records)<3:raise ValueError("At least three intact groups required")
+    total=len(y);neg=int(sum(y==0));pos=total-neg
+    size_target=total/3.;neg_target=neg/3.
+    rng=np.random.default_rng(seed);best=None
+    for attempt in range(512):
+        # Vary order and tie-breaking; prioritize large and minority-bearing groups.
+        jitter=rng.uniform(0,8,len(records));minority_weight=(0.,3.,8.,16.)[attempt%4]
+        order=sorted(range(len(records)),key=lambda i:-(records[i][1]+minority_weight*records[i][2]+jitter[i]))
+        sizes=[0,0,0];ns=[0,0,0];parts=[[],[],[]]
+        for i in order:
+            k,n,nn=records[i]
+            fold_order=rng.permutation(3)
+            # Marginal change in the prespecified balance objective.
+            f=min(fold_order,key=lambda f:(2*n*(sizes[f]-size_target)+n*n+
+                  25*(2*nn*(ns[f]-neg_target)+nn*nn)))
+            f=int(f);sizes[f]+=n;ns[f]+=nn;parts[f].append(k)
+        ps=[n-nn for n,nn in zip(sizes,ns)]
+        if any(min(p,n)<2 or min(pos-p,neg-n)<4 for p,n in zip(ps,ns)):continue
+        obj=sum((n-size_target)**2 for n in sizes)+25*sum((n-neg_target)**2 for n in ns)
+        score=(obj,max(sizes)-min(sizes),max(ns)-min(ns))
+        if best is None or score<best[0]:best=(score,attempt,parts)
+    if best is None:raise ValueError("No eligible intact-group split among 512 count-balanced candidates; no silent relaxation")
+    _,attempt,parts=best;folds=[]
+    for part in parts:
+        iv=np.sort(np.concatenate([members[k] for k in part]))
+        it=np.flatnonzero(~np.isin(np.arange(total),iv))
+        if set(g[it])&set(g[iv]):raise ValueError("Group leakage")
+        folds.append((it,iv))
+    if not np.array_equal(np.sort(np.concatenate([iv for _,iv in folds])),np.arange(total)):
+        raise ValueError("Held-fold coverage mismatch")
+    return folds,attempt
+
 def plan(fit,groups):
     g=np.array([group(r,groups) for r in fit]);y=yof(fit);result=[]
     for seed in SEEDS:
-        chosen=None
-        for attempt in range(100):
-            split_seed=seed+1000*attempt
-            cv=StratifiedGroupKFold(n_splits=3,shuffle=True,random_state=split_seed)
-            candidate=list(cv.split(np.zeros(len(fit)),y,g))
-            if all(not(set(g[it])&set(g[iv])) and min(sum(y[iv]==j) for j in (0,1))>=2
-                   and min(sum(y[it]==j) for j in (0,1))>=4 for it,iv in candidate):
-                chosen=candidate;break
-        if chosen is None:raise ValueError("No eligible 3-fold split with >=2 P/N per held fold and >=4 P/N per train")
+        chosen,attempt=balanced_folds(y,g,seed)
         for fold,(it,iv) in enumerate(chosen,1):
             tr=[fit[i] for i in it];va=[fit[i] for i in iv]
             for f in FRACTIONS:
                 sub=subset(tr,f,seed*100+fold)
                 if len({group(r,groups) for r in sub})<3:raise ValueError("Insufficient groups for OOF")
-                result.append((seed,fold,f,sub,va,split_seed))
+                # split_seed now equals actual RNG seed; split_candidate records search index.
+                result.append((seed,fold,f,sub,va,seed,attempt))
     return result
+
 def metrics(y,s):
     return {"P":int(sum(y)),"N":int(len(y)-sum(y)),"AUC":float(roc_auc_score(y,s)) if len(set(y))==2 else "",
             "AP":float(average_precision_score(y,s)) if len(y) and sum(y)>0 else "",
@@ -259,17 +290,21 @@ def audit(src,out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use fresh output run")
     v=settings();fit,aux,tasks,main,panel,fps,bits,base,groups=init(src)
     pp=plan(fit,groups);rows=[];members=[]
-    for seed,fold,f,tr,va,split_seed in pp:
+    for seed,fold,f,tr,va,split_seed,split_candidate in pp:
         aa=exclude_aux(aux,va,groups);assert_fp_disjoint(tr+aa,va,fps)
         sim=similarity(tr,va,fps)
-        rows.append({"seed":seed,"split_seed":split_seed,"fold":fold,"fraction":f,"train_P":int(yof(tr).sum()),"train_N":int(len(tr)-yof(tr).sum()),
+        rows.append({"seed":seed,"split_seed":split_seed,"split_candidate":split_candidate,"fold":fold,"fraction":f,"train_P":int(yof(tr).sum()),"train_N":int(len(tr)-yof(tr).sum()),
                      "test_P":int(yof(va).sum()),"test_N":int(len(va)-yof(va).sum()),"aux_rows":len(aa),"AD_lt_0.4_n":int((sim<.4).sum()),
                      "train_groups":len({group(r,groups) for r in tr}),"test_groups":len({group(r,groups) for r in va})})
         for role,rs in (("train",tr),("test",va)):
-            members.extend({"seed":seed,"split_seed":split_seed,"fold":fold,"fraction":f,"role":role,"CAS":r["CAS"],"group":group(r,groups)} for r in rs)
+            members.extend({"seed":seed,"split_seed":split_seed,"split_candidate":split_candidate,"fold":fold,"fraction":f,"role":role,"CAS":r["CAS"],"group":group(r,groups)} for r in rs)
     out.mkdir(parents=True,exist_ok=True);write(out/"fold_plan.csv",rows);write(out/"fold_membership.csv",members)
+    gc=Counter(group(r,groups) for r in fit)
+    print("MAX GROUP",max(gc.values()),"groups",len(gc),flush=True)
+    for r in rows:
+        if r["fraction"]==100:print("BALANCED FOLD",r["seed"],r["fold"],"test P/N",r["test_P"],r["test_N"],flush=True)
     jwrite(out/"audit_manifest.json",{"rules":RULES,"versions":v,"code":sha(__file__),"source_gate":GATE_SHA,
-        "source_training":TRAIN_SHA,"tasks":tasks,"fit_n":len(fit),"aux_n":len(aux),"groups":len({group(r,groups) for r in fit}),
+        "source_training":TRAIN_SHA,"tasks":tasks,"fit_n":len(fit),"aux_n":len(aux),"groups":len(gc),"largest_group_n":max(gc.values()),
         "hashes":{n:sha(out/n) for n in ("fold_plan.csv","fold_membership.csv")}})
     print("AUDIT OK",len(pp),"contexts",len(tasks),"auxiliary tasks",flush=True)
 def load_audit(out,src):
@@ -286,6 +321,8 @@ def aggregate(rows):
         valid=[r for r in rr if r["AUC"]!=""]
         out.append({"method":m,"fraction":f,"band":b,"folds_present":len(rr),"folds_both_classes":len(valid),
                     "mean_AUC":float(np.mean([r["AUC"] for r in valid])) if valid else "",
+                    "pair_weighted_AUC":float(np.average([r["AUC"] for r in valid],weights=[r["P"]*r["N"] for r in valid])) if valid else "",
+                    "within_fold_pairs":sum(r["P"]*r["N"] for r in valid),
                     "mean_AP_same_folds":float(np.mean([r["AP"] for r in valid])) if valid else "",
                     "mean_AP_N_same_folds":float(np.mean([r["AP_N"] for r in valid])) if valid else "",
                     "mean_positive_fraction":float(np.mean([r["P"]/r["n"] for r in valid])) if valid else ""})
@@ -296,23 +333,27 @@ def contrasts(rows):
     for a,b in ((METHODS[2],METHODS[1]),(METHODS[4],METHODS[2]),(METHODS[4],METHODS[3]),(METHODS[4],METHODS[0])):
         for f in FRACTIONS:
             for band in ("all","AD_lt_0.4","AD_ge_0.4"):
-                dd=[v["AUC"]-lookup[(b,*k[1:])]["AUC"] for k,v in lookup.items() if k[0]==a and k[3]==f and k[4]==band and (b,*k[1:]) in lookup]
+                paired=[(v,lookup[(b,*k[1:])]) for k,v in lookup.items() if k[0]==a and k[3]==f and k[4]==band and (b,*k[1:]) in lookup]
+                if any((u["P"],u["N"])!=(v["P"],v["N"]) for u,v in paired):raise ValueError("Contrast cohort mismatch")
+                dd=[u["AUC"]-v["AUC"] for u,v in paired];ww=[u["P"]*u["N"] for u,v in paired]
                 out.append({"proposed":a,"control":b,"fraction":f,"band":band,"paired_folds":len(dd),
-                            "mean_delta_AUC":float(np.mean(dd)) if dd else "","wins":sum(x>0 for x in dd),"ties":sum(x==0 for x in dd)})
+                            "mean_delta_AUC":float(np.mean(dd)) if dd else "",
+                            "pair_weighted_delta_AUC":float(np.average(dd,weights=ww)) if dd else "",
+                            "within_fold_pairs":sum(ww),"wins":sum(x>0 for x in dd),"ties":sum(x==0 for x in dd)})
     return out
 def cv(src,out,path,device):
     if (out/"cv_manifest.json").exists():raise ValueError("CV already frozen")
     fit,aux,tasks,main,panel,fps,bits,base,groups=load_audit(out,src)
     pp=plan(fit,groups);expected=read(out/"fold_membership.csv");actual=[]
-    for seed,fold,f,tr,va,split_seed in pp:
+    for seed,fold,f,tr,va,split_seed,split_candidate in pp:
         for role,rs in (("train",tr),("test",va)):
-            actual.extend({"seed":str(seed),"split_seed":str(split_seed),"fold":str(fold),"fraction":str(f),"role":role,"CAS":r["CAS"],"group":group(r,groups)} for r in rs)
+            actual.extend({"seed":str(seed),"split_seed":str(split_seed),"split_candidate":str(split_candidate),"fold":str(fold),"fraction":str(f),"role":role,"CAS":r["CAS"],"group":group(r,groups)} for r in rs)
     if actual!=expected:raise ValueError("Fold plan changed")
     preds=[];mm=[];rr=[];logs=[];h=sha(path)
-    for seed,fold,f,tr,va,split_seed in pp:
+    for seed,fold,f,tr,va,split_seed,split_candidate in pp:
         aa=exclude_aux(aux,va,groups);assert_fp_disjoint(tr+aa,va,fps)
         scores,log=predict_all(tr,va,aa,tasks,bits,base,groups,seed,device,path)
-        sim=similarity(tr,va,fps);y=yof(va);common={"seed":seed,"split_seed":split_seed,"fold":fold,"fraction":f}
+        sim=similarity(tr,va,fps);y=yof(va);common={"seed":seed,"split_seed":split_seed,"split_candidate":split_candidate,"fold":fold,"fraction":f}
         for m,s in scores.items():
             preds.extend({**common,"method":m,"CAS":r["CAS"],"label":r["label"],"score":float(v),"similarity":float(d)} for r,v,d in zip(va,s,sim))
             mm.extend({**common,"method":m,**r} for r in bins(y,s,sim))
@@ -371,6 +412,11 @@ def smoke(path,device):
     rs=[{"component":"a","SMILES":"s1"},{"component":"b","SMILES":"s2"},{"component":"b","SMILES":"s3"},{"component":"c","SMILES":"s4"}]
     g=group_map(rs,{"s1":"ring1","s2":"ring1","s3":"ring2","s4":"ring2"})
     assert len(set(g.values()))==1 and not exclude_aux(rs,[rs[0]],g)
+    gg=np.array(["big"]*73+["g"+str(i) for i in range(108)])
+    yy=np.ones(181,dtype=int);yy[[0,1,2,3,73,74,75,76,77,78,79,80]]=0
+    folds,_=balanced_folds(yy,gg,42)
+    assert max(len(v) for _,v in folds)-min(len(v) for _,v in folds)<=24
+    assert all(min(sum(yy[v]==0),sum(yy[v]==1))>=2 for _,v in folds)
     x=np.array([[0.,1.,np.nan],[1.,1.,2.],[2.,1.,4.],[3.,1.,6.]])
     a,b=prep(x,x[:1]);assert a.shape==(4,2) and np.isfinite(b).all()
     rng=np.random.default_rng(42);x=rng.normal(size=(24,6));y=np.array([0,1]*12)
