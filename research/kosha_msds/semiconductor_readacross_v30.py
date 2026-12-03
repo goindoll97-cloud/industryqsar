@@ -1,6 +1,7 @@
 """v3.0: multi-view local analog retrieval and held-group selective prediction."""
 import argparse
 import ast
+import hashlib
 import math
 import re
 from collections import defaultdict
@@ -33,14 +34,37 @@ def check_source():
     if c["audit_sha"]!=LOCK["audit_manifest.json"] or f["cv_sha"]!=LOCK["cv_manifest.json"]:
         raise ValueError("Prior manifest chain mismatch")
     v29.verify(PREV,c["hashes"]);v29.verify(PREV,f["hashes"])
-    data=v29.load_audit(PREV,v29.SOURCE)
+    # Preserve the original v29 audit byte-for-byte. Only allow exact line-ending
+    # equivalence for the imported Python source; all data hashes remain strict.
+    v29.verify(PREV,a["hashes"])
+    raw=Path(v29.__file__).read_bytes()
+    lf=raw.replace(b"\r\n",b"\n")
+    code_hashes={kind:hashlib.sha256(b).hexdigest() for kind,b in
+                 (("raw",raw),("LF",lf),("CRLF",lf.replace(b"\n",b"\r\n")))}
+    matches=[kind for kind,h in code_hashes.items() if h==a["code"]]
+    versions=v29.versions()
+    mismatch={}
+    if a["rules"]!=v29.RULES:mismatch["rules"]="different"
+    if not matches:mismatch["code"]={"expected":a["code"],"actual":code_hashes}
+    if a["versions"]!=versions:
+        mismatch["versions"]={k:{"expected":a["versions"].get(k),"actual":versions.get(k)}
+                              for k in sorted(set(a["versions"])|set(versions))
+                              if a["versions"].get(k)!=versions.get(k)}
+    if a["source_gate"]!=v29.GATE_SHA:mismatch["source_gate"]="different"
+    if a["source_training"]!=v29.TRAIN_SHA:mismatch["source_training"]="different"
+    if mismatch:
+        raise ValueError("Audit lock changed: "+str(mismatch))
+    print("V29 AUDIT LOCK OK", "code matching form:", ",".join(matches),
+          "versions:", versions,flush=True)
+    data=v29.init(v29.SOURCE)
+    if data[2]!=a["tasks"]:raise ValueError("Tasks changed")
     fit,aux,tasks,main,panel,fps,bits,base,groups=data
     plan=v29.plan(fit,groups);expected=v29.read(PREV/"fold_membership.csv");actual=[]
     for seed,fold,frac,tr,va,ss,sc in plan:
         for role,rs in (("train",tr),("test",va)):
             actual.extend({"seed":str(seed),"split_seed":str(ss),"split_candidate":str(sc),"fold":str(fold),"fraction":str(frac),"role":role,"CAS":r["CAS"],"group":v29.group(r,groups)} for r in rs)
     if actual!=expected:raise ValueError("Frozen v29 membership mismatch")
-    return data,plan
+    return data,plan,{"expected_code_sha":a["code"],"actual_code_hashes":code_hashes,"matching_forms":matches,"versions":versions}
 def motifs():
     # Read literal v25 patterns without importing/executing its pipeline.
     p=Path(__file__).with_name("semiconductor_features_v25.py")
@@ -205,7 +229,7 @@ def check_parity(old,new,stage):
     return {"n":len(old),"max_abs_delta":err}
 def run(out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use fresh run; prior outputs preserved")
-    (fit,aux,tasks,main,panel,fps,bits,base,groups),plan=check_source()
+    (fit,aux,tasks,main,panel,fps,bits,base,groups),plan,source_lock=check_source()
     patterns=motifs();flags=cache_motifs(main+panel,patterns)
     rank=[];metrics=[];neighbors=[];sel=[];sp=[];calrows=[];fixed_metrics=[];fixed_pred=[];retrieval=[]
     prior={(int(r["seed"]),int(r["fold"]),int(r["fraction"]),r["method"],r["CAS"]):float(r["score"])
@@ -292,7 +316,7 @@ def run(out):
        "fixed_retrieval.csv":retrieval,"fixed_analog_evidence.csv":neighbors}
     out.mkdir(parents=True,exist_ok=True)
     for n,rows in files.items():v29.write(out/n,rows)
-    v29.jwrite(out/"run_manifest.json",{"rules":RULES,"versions":v29.settings(),"prior_locks":LOCK,
+    v29.jwrite(out/"run_manifest.json",{"rules":RULES,"versions":v29.settings(),"prior_locks":LOCK,"source_lock_check":source_lock,
         "code":{p.name:v29.sha(p) for p in (Path(__file__),Path(v29.__file__),Path(__file__).with_name("semiconductor_features_v25.py"))},
         "CV_baseline_parity":parity,"fixed_baseline_parity":fixed_parity,"hashes":{n:v29.sha(out/n) for n in files}})
     print("V30 COMPLETE",flush=True)
