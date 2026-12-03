@@ -72,7 +72,7 @@ def physchem(train,query):
     x=np.where(np.isfinite(x),x,med);q=np.where(np.isfinite(q),q,med)
     sd=x.std(0);keep=sd>1e-12
     if not keep.any():return np.zeros((len(query),len(train)))
-    d=np.abs((q[:,None,keep]-x[None,:,keep])/sd[keep]).mean(axis=2)
+    d=np.abs((q[:,keep][:,None,:]-x[:,keep][None,:,:])/sd[keep]).mean(axis=2)
     return np.exp(-d)
 def views(train,query,bits,base,flags):
     x=v29.matrix(train,base);q=v29.matrix(query,base)
@@ -95,7 +95,8 @@ def analog(sim,y,cas):
     p=np.take_along_axis(sim,pp,axis=1).mean(1);n=np.take_along_axis(sim,nn,axis=1).mean(1)
     return p-n,np.minimum(p,n),pp,nn,p,n
 def predict(train,query,bits,base,flags):
-    train=sorted(train,key=lambda r:r["CAS"]);y=v29.yof(train)
+    # Preserve v29 training order for SVC score parity; analog ties use CAS separately.
+    y=v29.yof(train)
     x=v29.matrix(train,bits);q=v29.matrix(query,bits)
     a,b=v29.prep(v29.matrix(train,base),v29.matrix(query,base))
     scores={METHODS[0]:v29.svm(x,y).decision_function(q),METHODS[1]:v29.svm(a,y).decision_function(b)}
