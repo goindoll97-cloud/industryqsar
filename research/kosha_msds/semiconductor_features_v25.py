@@ -168,6 +168,19 @@ def profile(rs,x):
                          "nonzero":int(np.count_nonzero(v)),"unique_values":len(np.unique(v)),
                          "mean":float(v.mean()) if len(v) else "","std":float(v.std()) if len(v) else ""})
     return rows
+def correlations(x):
+    # Descriptive multicollinearity audit on fit only; no test-driven pruning.
+    names=DN+HN;v=np.concatenate([x["D"],x["H"]],axis=1);out=[]
+    for i in range(len(names)):
+        for j in range(i+1,len(names)):
+            ok=np.isfinite(v[:,i])&np.isfinite(v[:,j])
+            a,b=v[ok,i],v[ok,j]
+            if len(a)<3 or a.std()==0 or b.std()==0:continue
+            rho=float(np.corrcoef(a,b)[0,1])
+            out.append({"feature_1":names[i],"feature_2":names[j],"n_complete":len(a),
+                        "pearson_r":rho,"high_abs_correlation":int(abs(rho)>=.9)})
+    return out
+
 def select(src,out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use new output folder")
     rs=source(src);x,_=features(rs);y=yof(rs);g=groups(rs)
@@ -197,6 +210,7 @@ def select(src,out):
     winner=summary[0]["method"]
     write(out,"cv_folds.csv",folds);write(out,"cv_metrics.csv",cv);write(out,"cv_predictions.csv",predictions)
     write(out,"cv_summary.csv",summary);write(out,"feature_coverage_fit.csv",profile(rs,x))
+    write(out,"fit_feature_correlations.csv",correlations(x),["feature_1","feature_2","n_complete","pearson_r","high_abs_correlation"])
     write(out,"fold_preprocessing.csv",preprocessing,["method","seed","fold","block","n_active","active","scale"])
     write(out,"feature_dictionary.csv",
           [{"block":"D","name":n,"SMARTS":"","mechanism":"general descriptor","evidence_scope":"general","source":"https://rdkit.org/docs/GettingStartedInPython.html"} for n in DN]+
@@ -221,7 +235,12 @@ def evaluate(src,out):
     fx,ff=features(fit);vx,vf=features(val);gx,gf=features(general);px,pf=features(panel)
     va,ga,pa=nearest(vf,ff),nearest(gf,ff),nearest(pf,ff)
     old={r["CAS"]:float(r["score"]) for r in read_csv(src/"reference_predictions.csv")}
-    metrics=[];rank=[];preds=[];th=[]
+    metrics=[];rank=[];preds=[];th=[];novel=[]
+    for i,r in enumerate(panel):
+        for j,n in enumerate(HN):
+            if px["H"][i,j] and not fx["H"][:,j].any():
+                novel.append({"CAS":r["CAS"],"feature":n,"fit_positive_feature_count":0,"note":"unseen motif; not learned by motif block"})
+    write(out,"unseen_panel_motifs.csv",novel,["CAS","feature","fit_positive_feature_count","note"])
     for method in dict.fromkeys(("M0_FP",m["winner"])):
         b=joblib.load(out/(method+".joblib"));vs,gs,ps=pred(b,vx),pred(b,gx),pred(b,px)
         if method=="M0_FP" and max(abs(v-old[r["CAS"]]) for r,v in zip(panel,ps))>1e-5:
@@ -249,7 +268,7 @@ def evaluate(src,out):
     write(out,"evaluation_metrics.csv",metrics);write(out,"evaluation_predictions.csv",preds)
     write(out,"retrieval_metrics.csv",rank);write(out,"thresholds.csv",th)
     atomic_json(out/"evaluation_manifest.json",{"selection_sha":sha(out/"selection_manifest.json"),
-          "hashes":{n:sha(out/n) for n in ("evaluation_metrics.csv","evaluation_predictions.csv","retrieval_metrics.csv","thresholds.csv")},
+          "hashes":{n:sha(out/n) for n in ("evaluation_metrics.csv","evaluation_predictions.csv","retrieval_metrics.csv","thresholds.csv","unseen_panel_motifs.csv")},
           "warning":"Previously inspected small reference panel; no independent external validation or model selection on panel.","created_utc":now()})
     print("EVALUATED",metrics,rank,flush=True)
 def smoke(src):
