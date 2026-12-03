@@ -1,0 +1,6 @@
+# Recorded historical v30/v31 top-level versions only, not a fully resolved environment lock.
+numpy==2.2.6
+scikit-learn==1.7.2
+rdkit==2025.9.5
+torch==2.6.0
+tabpfn==6.2.0
