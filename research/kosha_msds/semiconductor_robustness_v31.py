@@ -120,12 +120,16 @@ def fixed_eval(fit,query,bits,base,flags,names):
     return rows,preds,v30.check_parity(old,new,"v30 fixed R2/R3")
 def pair_experiment(plan,bits,base,flags,fps):
     full={(seed,fold):tr for seed,fold,f,tr,va,ss,sc in plan if f==100}
-    metrics=[];members=[]
+    metrics=[];members=[];original_scores={}
+    old={(int(r["seed"]),int(r["fold"]),r["method"],r["CAS"]):float(r["score"])
+        for r in v29.read(PREV/"cv_rank_predictions.csv")
+        if int(r["fraction"])==25 and r["method"] in (v30.METHODS[0],v30.METHODS[1],R2,R3)}
     for seed,fold,f,tr,va,ss,sc in plan:
         if f!=25:continue
         pp=[r for r in tr if r["label"]==v29.P]
         nn=sorted([r for r in full[seed,fold] if r["label"]==v29.N],key=lambda r:r["CAS"])
         expected={r["CAS"] for r in tr if r["label"]==v29.N}
+        if len(nn)!=8 or len(expected)!=2:raise ValueError("Unexpected frozen minority count")
         for pair_i,pair in enumerate(itertools.combinations(nn,2)):
             target={r["CAS"] for r in pp+list(pair)}
             fit=[r for r in full[seed,fold] if r["CAS"] in target]
@@ -137,9 +141,13 @@ def pair_experiment(plan,bits,base,flags,fps):
             common={"seed":seed,"fold":fold,"pair":pair_i,"original_pair":int({r["CAS"] for r in pair}==expected),
                     "train_P":len(pp),"train_N":2}
             members.append({**common,"N1":pair[0]["CAS"],"N2":pair[1]["CAS"]})
-            for m,s in scores.items():metrics.extend(bands(v29.yof(va),s,sim,common,m))
+            for m,s in scores.items():
+                metrics.extend(bands(v29.yof(va),s,sim,common,m))
+                if common["original_pair"] and m!=PEN:
+                    original_scores.update({(seed,fold,m,r["CAS"]):float(v) for r,v in zip(va,s)})
         print("N-PAIR",seed,fold,math_comb(len(nn),2),"complete",flush=True)
-    return metrics,members
+    if len(members)!=252 or sum(r["original_pair"] for r in members)!=9:raise ValueError("Incomplete pair enumeration")
+    return metrics,members,v30.check_parity(old,original_scores,"original minority pair")
 def math_comb(n,k):
     from math import comb
     return comb(n,k)
@@ -192,7 +200,7 @@ def run(out):
     parity=v30.check_parity(old,new,"v30 CV R2/R3")
     r2=[r for r in metrics if r["method"]==R2];r3=[r for r in metrics if r["method"]==R3]
     keys=("seed","fold","fraction","band")
-    # Drop comparison positive means full R3 better; other contrasts are variant minus R2.
+    # Drop minus R3 < 0 means removal lowers AUC; other contrasts are variant minus R2.
     abl=delta_summary(paired(metrics,r2,keys),("method","fraction","band"))
     drop=delta_summary(paired([r for r in metrics if r["method"].startswith("drop_")],r3,keys),("method","fraction","band"))
     rand=delta_summary(paired(random,r2,keys),("draw","fraction","band"))
@@ -204,7 +212,7 @@ def run(out):
                     "generic_delta_min":float(min(v)),"generic_delta_median":float(np.median(v)),
                     "generic_delta_q95":float(np.quantile(v,.95)),"generic_delta_max":float(max(v)),
                     "generic_ge_R3":sum(t>=x-1e-12 for t in v),"descriptive_percentile":float(np.mean(np.array(v)<x-1e-12))})
-    pair,pair_members=pair_experiment(plan,bits,base,flags,fps)
+    pair,pair_members,pair_parity=pair_experiment(plan,bits,base,flags,fps)
     query=[r for r in main if r["split"]!="fit"]+[{**r,"split":"reference"} for r in panel]
     fm,fp,fpar=fixed_eval(fit,query,bits,base,flags,names)
     files={"ablation_metrics.csv":metrics,"ablation_summary.csv":summary(metrics,("method","fraction","band")),
@@ -216,7 +224,7 @@ def run(out):
     for n,r in files.items():v29.write(out/n,r)
     v29.jwrite(out/"run_manifest.json",{"rules":RULES,"versions":v29.versions(),"source_v30_manifest":LOCK,
        "historical_code_checks":checks,"code_sha":v29.sha(__file__),"CV_R2_R3_parity":parity,"fixed_R2_R3_parity":fpar,
-       "negative_pair_contexts":len(pair_members),"hashes":{n:v29.sha(out/n) for n in files}})
+       "negative_pair_contexts":len(pair_members),"original_pair_parity":pair_parity,"hashes":{n:v29.sha(out/n) for n in files}})
     print("V31 COMPLETE",flush=True)
 def smoke():
     y=np.array([1,1,0,0]);multi=np.array([[.8,.6,.5,.3],[.2,.3,.7,.9]])
