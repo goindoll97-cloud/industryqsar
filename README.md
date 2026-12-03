@@ -2,7 +2,7 @@
 
 ## 논문용 혈액독성 Read-across 연구 보충자료 (v3.1)
 
-**[Supplementary Materials / 연구 재현 패키지](data/supplementary/semiconductor_readacross_v31/README.md)** — v2.8–v3.1의 최종 연구 결과, 독립 순위 지표 재계산 자료 및 코드, 원본 해시 검증과 준비된 학습 데이터 재실행 절차. 공개 결과 검증은 완료했으나 원본 5개 파일 및 재배포 조건 확인이 남아 있어 전체 학습자료 공개는 아직 완료되지 않았다. 이 연구는 아래의 별도 예비 실험(v0.x)과 구분된다.
+**[Supplementary Materials / 연구 재현 패키지](data/supplementary/semiconductor_readacross_v31/README.md)** — v2.8–v3.1의 최종 연구 결과, 독립 순위 지표 재계산 자료 및 코드, 원본 해시 검증과 준비된 학습 데이터 재실행 절차. 공개 결과 검증 및 전체 원본 61개 파일 해시 확인은 완료했다. 전체 학습자료 공개는 출처별 재배포 조건 확인 후 진행하며, 정확한 원래 환경에서의 전체 재실행 검증은 아직 미완료이다. 이 연구는 아래의 별도 예비 실험(v0.x)과 구분된다.
 
 
 **최신 데이터 작업본: v0.29-validation-in-progress (정밀 검증 진행 중) | 최신 실험: v0.26-pilot2 | 공개 A/B CSV: v0.18**
