@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-03",
+  "bundle": "semiconductor_v31_replay.zip",
+  "sha256": "aaa042a212442d75f09cbfb101ee77024978224da4914def8e5b26b6de94b496",
+  "size_bytes": 907939,
+  "zip_members": 62,
+  "frozen_files_verified": 61,
+  "manifest_files": 8,
+  "manifest_linked_files": 53,
+  "crc_pass": true,
+  "missing": [],
+  "export_environment": {
+    "python": "3.11.12",
+    "platform": "Windows",
+    "machine": "AMD64",
+    "numpy": "2.2.6",
+    "scikit_learn": "1.7.2",
+    "scipy": "1.15.2",
+    "rdkit": "2025.9.5",
+    "torch": "2.6.0",
+    "tabpfn": "6.2.0",
+    "joblib": "1.5.3"
+  },
+  "checks": {
+    "public_audit": "PASS",
+    "membership_contexts": 27,
+    "membership_rows": 3525,
+    "nested_subsets": "PASS",
+    "held_fold_coverage": "PASS",
+    "class_counts": "PASS",
+    "heldout_CAS_SMILES_component_disjoint": "PASS",
+    "structure_task_unique": "PASS",
+    "scaffold_component_group_reconstruction": "PASS",
+    "groups": 96,
+    "max_group": 73,
+    "exact_Morgan_fingerprint_overlap": "none in tested frozen splits"
+  },
+  "independent_formula_recalculation": {
+    "note": "Independent implementation of documented v30 ranking formulas, NOT execution of historical source or exact environment, not v31 full replay or calibration. Differences cannot be attributed solely to package versions.",
+    "environment": {
+      "python": "3.13.5",
+      "rdkit": "2025.09.4",
+      "numpy": "2.3.5",
+      "scikit_learn": "1.8.0"
+    },
+    "tolerance": 0.000001,
+    "cv": {
+      "R1_Morgan_analog": [
+        1629,
+        0,
+        1629
+      ],
+      "R2_multiview_analog": [
+        1629,
+        0.006541169672002689,
+        7
+      ],
+      "R3_motif_analog": [
+        1629,
+        0.007814813170073043,
+        6
+      ],
+      "E0_Morgan_SVM": [
+        1629,
+        8.881784197001252e-16,
+        1629
+      ],
+      "E1_SVM_base": [
+        1629,
+        0.0034695462048114356,
+        6
+      ]
+    },
+    "fixed": {
+      "R1_Morgan_analog": [
+        111,
+        0,
+        111
+      ],
+      "R2_multiview_analog": [
+        111,
+        0.0053126891313848845,
+        0
+      ],
+      "R3_motif_analog": [
+        111,
+        0.005107867522074816,
+        1
+      ],
+      "E0_Morgan_SVM": [
+        111,
+        3.552713678800501e-15,
+        111
+      ],
+      "E1_SVM_base": [
+        111,
+        0.002719071914567217,
+        0
+      ]
+    },
+    "array_fields": [
+      "n",
+      "max_abs_score_error",
+      "n_within_tolerance"
+    ]
+  },
+  "full_exact_environment_replay": "not performed",
+  "public_deposit": "pending source-specific redistribution rights review",
+  "source_database_reconstruction": "incomplete"
+}
