@@ -4,3 +4,6 @@ scikit-learn==1.7.2
 rdkit==2025.9.5
 torch==2.6.0
 tabpfn==6.2.0
+# Exported from author environment: Python 3.11.12 / Windows AMD64.
+scipy==1.15.2
+joblib==1.5.3
