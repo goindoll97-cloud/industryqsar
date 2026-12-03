@@ -3,14 +3,18 @@
   "public_result_audit": "tested",
   "source_result_archives": 4,
   "manifest_files": 8,
-  "manifest_linked_files_verified": 48,
-  "submitted_files_verified": 56,
+  "manifest_linked_files_verified": 53,
+  "submitted_files_verified": 61,
   "required_frozen_files": 61,
-  "missing_required_files": 5,
-  "prepared_input_replay": "pending full original data and redistribution review",
+  "missing_required_files": 0,
+  "prepared_input_replay": "complete prepared-input archive obtained and verified; public deposit pending rights review",
   "source_database_reconstruction": "not complete",
   "full_local_model_replay_independently_tested": false,
   "method_freeze_commit": "8390427972e3c44a494d6b00366afb511438816d",
   "source_code_license": "not established by this supplement",
-  "results_note": "Aggregate and de-identified rank-level outputs only; original result archives not publicly deposited."
+  "results_note": "Aggregate and de-identified rank-level outputs only; original result archives not publicly deposited.",
+  "replay_bundle_sha256": "aaa042a212442d75f09cbfb101ee77024978224da4914def8e5b26b6de94b496",
+  "replay_bundle_size_bytes": 907939,
+  "public_archive_deposited": false,
+  "independent_formula_recalculation": "partial cross-environment reproduction; see REPLAY_VERIFICATION.json"
 }
