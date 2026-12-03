@@ -1,5 +1,10 @@
 # IndustryQSAR — 반도체 제조공정 화학물질의 혈액독성 우선평가
 
+## 논문용 혈액독성 Read-across 연구 보충자료 (v3.1)
+
+**[Supplementary Materials / 연구 재현 패키지](data/supplementary/semiconductor_readacross_v31/README.md)** — v2.8–v3.1의 최종 연구 결과, 독립 순위 지표 재계산 자료 및 코드, 원본 해시 검증과 준비된 학습 데이터 재실행 절차. 공개 결과 검증은 완료했으나 원본 5개 파일 및 재배포 조건 확인이 남아 있어 전체 학습자료 공개는 아직 완료되지 않았다. 이 연구는 아래의 별도 예비 실험(v0.x)과 구분된다.
+
+
 **최신 데이터 작업본: v0.29-validation-in-progress (정밀 검증 진행 중) | 최신 실험: v0.26-pilot2 | 공개 A/B CSV: v0.18**
 
 ## 모델 바로 시작 (v0.32 예비 실행 환경)
