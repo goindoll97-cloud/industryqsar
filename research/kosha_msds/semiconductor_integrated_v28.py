@@ -35,6 +35,7 @@ RULES={"methods":list(METHODS),"seeds":list(SEEDS),"epochs":list(EPOCHS),
        "batch":BATCH,"target":TARGET,"min_aux":blood.MIN_AUX,
        "training":"same number of optimizer steps for B/C/D; independent per-task shuffled cyclic batches; target weight 1 or .5, auxiliary mean .5; class-balanced BCE",
        "selection":"mean seed validation AUC then AP then earliest epoch; overall AUC/AP then method ID",
+       "task_support":"v20 active tasks only; omit any below 5 per class in both relevant methods; require target, at least one organ, GHS and reviewed assay task",
        "primary":"D minus C on the same evaluation stage; exploratory",
        "AD":"primary fit Morgan Tanimoto >= .4; validation precision >= .8 and support >= 10; positive or abstain",
        "warning":"Previously inspected reference panel; no prospective validation. A and B1 distinct references. B2 positives only. Study-level source independence not established."}
@@ -101,7 +102,7 @@ def reconstruct(upstream,old,nist,main):
         if root(r)!=r["component"]:raise ValueError("Replayed component mismatch: "+r["CAS"])
     if len(historical)!=249 or len({r["CAS"] for r in historical})!=249:
         raise ValueError("Historical 249 required")
-    blocked={root(r) for r in nist+historical}
+    blocked={root(r) for r in nist+historical+test}
     # Also exclude all original non-fit structures, even when not in primary target.
     blocked.update(root(r) for r in coverage+oldmain if r["split"]!="fit")
     blocked.update(root(r) for r in main if r["split"]!="fit")
@@ -137,9 +138,25 @@ def prepare(src):
     kept,audit=filter_aux(rows,blood.split(main,"fit"),root,blocked,set(d))
     v21.assert_disjoint(kept,nist)
     counts=Counter((r["task"],r["label"]) for r in kept)
-    methods={"B_single":[TARGET],"C_regulatory":c,"D_assays":d}
-    failures=[t+" insufficient retained P/N" for t in d if min(counts[t,P],counts[t,N])<blood.MIN_AUX]
-    detail=[{"task":t,"P":counts[t,P],"N":counts[t,N]} for t in d]
+    # Freeze active tasks before model fitting; identical regulatory tasks in C and D.
+    active={t for t in d if min(counts[t,P],counts[t,N])>=blood.MIN_AUX}
+    c_active=[t for t in c if t in active];d_active=[t for t in d if t in active]
+    methods={"B_single":[TARGET],"C_regulatory":c_active,"D_assays":d_active}
+    failures=[]
+    if TARGET not in active:failures.append("Primary insufficient P/N")
+    if not active.intersection(blood.ORG):failures.append("No supported organ task")
+    if not active.intersection(blood.GHS):failures.append("No supported GHS task")
+    if not active.intersection(set(d)-set(c)):failures.append("No supported reviewed assay task")
+    for r in audit:
+        if r["status"]=="retained" and r["task"] not in active:r["status"]="insufficient_task_support"
+    kept=[r for r in kept if r["task"] in active]
+    detail=[{"task":t,"P_after_component_filter":counts[t,P],"N_after_component_filter":counts[t,N],
+             "active":int(t in active),"P_used":counts[t,P] if t in active else 0,"N_used":counts[t,N] if t in active else 0} for t in d]
+    hold=[r for r in main if r["split"]!="fit"]
+    for key in ("CAS","SMILES","component"):
+        if {r[key] for r in kept}&{r[key] for r in hold}:raise ValueError("Auxiliary heldout overlap: "+key)
+    if {sh.fp_hash(fp_for(r["SMILES"])) for r in kept}&{sh.fp_hash(fp_for(r["SMILES"])) for r in hold}:
+        raise ValueError("Auxiliary heldout fingerprint overlap")
     return main,panel,kept,audit,detail,methods,failures,upstream,old,locks
 def gate(src,out):
     if out.exists() and any(out.iterdir()):raise ValueError("Use fresh run; no overwrite")
