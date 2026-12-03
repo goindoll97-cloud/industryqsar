@@ -77,6 +77,33 @@ def canonical(s):
     if m is None:raise ValueError("invalid SMILES")
     return Chem.MolToSmiles(m,isomericSmiles=True)
 
+def fingerprint_scope(mol):
+    return mol is not None and len(Chem.GetMolFrags(mol))==1 and any(a.GetAtomicNum()==6 for a in mol.GetAtoms())
+
+def link_anchor(u,cas,s,warnings):
+    """Keep exact CAS/structure links even for out-of-model anchors."""
+    node="CAS:"+cas
+    u.find(node)
+    mol=Chem.MolFromSmiles(s)
+    keys={"CAS"}
+    if mol is not None:
+        for k,v in (("canonical_SMILES",Chem.MolToSmiles(mol,isomericSmiles=True)),
+                    ("connectivity",Chem.MolToSmiles(mol,isomericSmiles=False))):
+            u.join(node,k+":"+v);keys.add(k)
+    if not fingerprint_scope(mol):
+        warnings.append({"CAS":cas,"SMILES":s,"reason":"NIST anchor outside fingerprint scope",
+                         "blocked_keys":";".join(sorted(keys))})
+        return
+    # Eligible fingerprints remain mandatory, even if tautomer enumeration fails.
+    u.join(node,"fp_sha256:"+sh.fp_hash(fp_for(s)));keys.add("fp_sha256")
+    try:
+        z=structure(s)
+    except Exception as e:
+        warnings.append({"CAS":cas,"SMILES":s,"reason":"NIST anchor partial structure keys: "+str(e),
+                         "blocked_keys":";".join(sorted(keys))})
+    else:
+        u.join(node,"group:"+z["group"])
+
 def molecular(s):
     m=Chem.MolFromSmiles(s)
     if m is None or len(Chem.GetMolFrags(m))!=1 or not any(a.GetAtomicNum()==6 for a in m.GetAtoms()):
@@ -121,16 +148,7 @@ def audit(v20,src,out,resolve):
         x["structure_sources"]=";".join(sorted({n for _,n in cs}))
         # All available molecular keys are bridges, including competing/held structures.
         for s in sorted(ss):
-            try:
-                z=structure(s)
-                for k in ("canonical_SMILES","connectivity","group","fp_sha256"):
-                    u.join("CAS:"+cas,k+":"+z[k])
-            except Exception:
-                mol=Chem.MolFromSmiles(s)
-                if mol is not None:
-                    u.join("CAS:"+cas,"canonical_SMILES:"+s)
-                    u.join("CAS:"+cas,"connectivity:"+Chem.MolToSmiles(mol,isomericSmiles=False))
-                    u.join("CAS:"+cas,"fp_sha256:"+sh.fp_hash(fp_for(s)))
+            link_anchor(u,cas,s,warnings)
         if len(ss)!=1:
             x["reason"]=x["reason"] or ("no_structure" if not ss else "multiple_structures_identity_conflict")
         else:
@@ -205,7 +223,15 @@ def assert_disjoint(main,panel):
         vals={r[key] for r in panel if r.get(key)}
         if any(r[key] in vals for r in main):raise ValueError("NIST overlap: "+key)
     # Fingerprints may coincide for distinct SMILES.
-    f={sh.fp_hash(fp_for(r["SMILES"])) for r in panel if r.get("SMILES")}
+    f=set()
+    for r in panel:
+        s=r.get("SMILES","")
+        if not s:continue
+        mol=Chem.MolFromSmiles(s)
+        if not fingerprint_scope(mol):
+            if r.get("eligibility") not in ("hold",):raise ValueError("Non-held target outside fingerprint scope: "+r["CAS"])
+            continue
+        f.add(sh.fp_hash(fp_for(s)))
     if any(sh.fp_hash(fp_for(r["SMILES"])) in f for r in main):raise ValueError("NIST fingerprint overlap")
     splits=defaultdict(set)
     for r in main:splits[r["component"]].add(r["split"])
@@ -309,6 +335,22 @@ def smoke(src):
     try:assert_disjoint([{"CAS":"64-17-5","SMILES":"CCO","component":"x","split":"fit"}],[{"CAS":"64-17-5","SMILES":"CCO","component":"y"}])
     except ValueError:pass
     else:raise AssertionError("Expected overlap rejection")
+    from screening_model import Union
+    u=Union();warnings=[]
+    for cas,s in (("7647-14-5","[Na+].[Cl-]"),("7727-37-9","N#N"),("64-17-5","CCO")):
+        link_anchor(u,cas,s,warnings)
+        assert u.find("CAS:"+cas)==u.find("canonical_SMILES:"+canonical(s))
+    assert len(warnings)==2
+    assert u.find("CAS:64-17-5")==u.find("fp_sha256:"+sh.fp_hash(fp_for("CCO")))
+    main=[{"CAS":"64-17-5","SMILES":"CCO","component":"fit1","split":"fit"}]
+    held=[{"CAS":"7647-14-5","SMILES":"[Na+].[Cl-]","component":"salt","eligibility":"hold"},
+          {"CAS":"7727-37-9","SMILES":"N#N","component":"gas","eligibility":"hold"}]
+    assert_disjoint(main,held)
+    try:
+        assert_disjoint(main,held+[{"CAS":"999-99-9","SMILES":"OCC","component":"other","eligibility":"hold"}])
+    except ValueError as e:
+        assert "fingerprint overlap" in str(e)
+    else:raise AssertionError("Fingerprint overlap must still be rejected")
     print("NIST v2.1 SMOKE OK",flush=True)
 
 def main():
