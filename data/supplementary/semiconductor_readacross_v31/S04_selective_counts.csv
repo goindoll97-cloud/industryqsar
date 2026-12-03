@@ -1,0 +1,16 @@
+method,policy,folds,n,P,N,domain_n,accepted,accepted_P,accepted_N,AD_lt_0.4_n,AD_lt_0.4_accepted,AD_lt_0.4_accepted_N
+E0_Morgan_SVM,legacy80,9,543,507,36,42,0,0,0,501,0,0
+E0_Morgan_SVM,adaptive80,9,543,507,36,375,368,349,19,501,333,18
+E0_Morgan_SVM,adaptive95,9,543,507,36,375,311,301,10,501,278,10
+E1_SVM_base,legacy80,9,543,507,36,42,0,0,0,501,0,0
+E1_SVM_base,adaptive80,9,543,507,36,375,365,346,19,501,330,18
+E1_SVM_base,adaptive95,9,543,507,36,375,255,243,12,501,225,11
+R1_Morgan_analog,legacy80,9,543,507,36,42,0,0,0,501,0,0
+R1_Morgan_analog,adaptive80,9,543,507,36,375,373,353,20,501,338,19
+R1_Morgan_analog,adaptive95,9,543,507,36,375,323,310,13,501,288,12
+R2_multiview_analog,legacy80,9,543,507,36,42,0,0,0,501,0,0
+R2_multiview_analog,adaptive80,9,543,507,36,375,372,351,21,501,337,20
+R2_multiview_analog,adaptive95,9,543,507,36,375,284,271,13,501,250,12
+R3_motif_analog,legacy80,9,543,507,36,42,0,0,0,501,0,0
+R3_motif_analog,adaptive80,9,543,507,36,375,360,341,19,501,325,18
+R3_motif_analog,adaptive95,9,543,507,36,375,318,305,13,501,283,12
